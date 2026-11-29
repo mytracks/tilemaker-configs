@@ -1,6 +1,6 @@
 # OSM Drive
 
-This config builds the tile set `drive`: roads and buildings from [OSM](https://www.openstreetmap.org)
+This config builds the tile set `drive`: roads, buildings and trees from [OSM](https://www.openstreetmap.org)
 for the driving game osmDrive, which generates its 3D world from them. It adds to the
 OpenMapTiles build, which the game keeps reading for ground cover and water; `drive` holds what a
 map does not need and a driving game does: lanes and what they are for, widths, speed limits,
@@ -36,7 +36,8 @@ repository. A change of a layer or an attribute here needs a change there.
    --complete-multipolygons`. Without the two options a way that crosses the box loses nodes, and
    tilemaker stops at the first such way.
 2. `osmfilter` keeps everything with a `highway`, `building`, `building:part` or
-   `traffic_calming` tag (`config/filter`).
+   `traffic_calming` tag, and trees and rows of trees (`natural=tree`, `natural=tree_row`)
+   (`config/filter`).
 3. tilemaker builds the region **cell by cell** into one file (`--merge`). It holds all geometry
    of its input in memory, about 4 GB for Upper Bavaria alone (`--store` does not change that),
    so the region does not fit into one run. A cell is a square of 48 zoom-14 tiles, about one
@@ -201,5 +202,21 @@ that has parts inside it. Buildings with `location=underground` are left out.
 | `roof_levels` | Number |                                                        | `roof:levels`                           |
 | `colour`      | String | the tag's value                                        | `building:colour`                       |
 | `roof_colour` | String | the tag's value                                        | `roof:colour`                           |
+
+Lengths read meters and feet like `width` above.
+
+## Layer `tree`
+
+Since version 1.2. Every mapped tree (`natural=tree`) as a point, and every row of trees
+(`natural=tree_row`) as a line. The game places the trees of a row along it and chooses each
+tree's model from what is mapped; forests it fills itself, from the OpenMapTiles build's land
+cover.
+
+| Attribute   | Type   | Value                                                     | From             |
+|-------------|--------|-----------------------------------------------------------|------------------|
+| `leaf_type` | String | `broadleaved`, `needleleaved`, `mixed` or `leafless`      | `leaf_type`      |
+| `genus`     | String | the tag's value, as `Tilia`                               | `genus`          |
+| `height`    | Number | meters, rounded to 0.1                                    | `height`         |
+| `crown`     | Number | the crown's diameter in meters                            | `diameter_crown` |
 
 Lengths read meters and feet like `width` above.

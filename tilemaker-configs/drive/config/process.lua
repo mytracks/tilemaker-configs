@@ -1,11 +1,12 @@
--- The drive tile set: roads and buildings for the driving game osmDrive, at zoom 14 only.
+-- The drive tile set: roads, buildings and trees for the driving game osmDrive, at zoom 14 only.
 --
 -- The tile carries what is mapped and readable, as numbers in meters and km/h, and nothing
 -- derived: no height from levels, no width from lanes or class. The game estimates what is
 -- missing, so a better estimate never needs a new build. See the README for the schema.
 
--- Nodes with one of these keys are looked at: what stands at a road and says who drives when.
-node_keys = { "highway", "traffic_calming" }
+-- Nodes with one of these keys are looked at: what stands at a road and says who drives when,
+-- and trees.
+node_keys = { "highway", "traffic_calming", "natural" }
 
 function init_function()
 end
@@ -24,6 +25,10 @@ point_kinds = {
 point_directions = { forward = "forward", backward = "backward", both = "both" }
 
 function node_function(node)
+	if node:Find("natural")=="tree" then
+		WriteTree(node)
+		return
+	end
 	local kind = point_kinds[node:Find("highway")]
 	local calming = node:Find("traffic_calming")
 	if calming=="no" then calming = "" end
@@ -335,10 +340,27 @@ function WriteBuilding(way, building, part)
 	SetText(way, "roof_colour", way:Find("roof:colour"))
 end
 
+-- The leaf types OpenStreetMap knows; anything else is not written.
+leaf_types = { broadleaved = "broadleaved", needleleaved = "needleleaved", mixed = "mixed", leafless = "leafless" }
+
+-- A tree (a node) or a row of trees (a way) in the layer `tree`: what the game draws it by.
+function WriteTree(object)
+	object:Layer("tree", false)
+	SetText(object, "leaf_type", leaf_types[object:Find("leaf_type")] or "")
+	SetText(object, "genus", object:Find("genus"))
+	SetNumber(object, "height", Meters(object:Find("height")))
+	SetNumber(object, "crown", Meters(object:Find("diameter_crown")))
+end
+
 function way_function(way)
 	local highway = way:Find("highway")
 	if highway~="" then
 		WriteRoad(way, highway)
+		return
+	end
+
+	if way:Find("natural")=="tree_row" then
+		WriteTree(way)
 		return
 	end
 

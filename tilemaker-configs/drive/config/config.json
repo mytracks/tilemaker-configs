@@ -2,7 +2,8 @@
 	"layers": {
 		"road":       { "minzoom": 14, "maxzoom": 14 },
 		"road_point": { "minzoom": 14, "maxzoom": 14 },
-		"building":   { "minzoom": 14, "maxzoom": 14 }
+		"building":   { "minzoom": 14, "maxzoom": 14 },
+		"tree":       { "minzoom": 14, "maxzoom": 14 }
 	},
 	"settings": {
 		"minzoom": 14,
@@ -13,8 +14,8 @@
 		"high_resolution": true,
 		"bounding_box": [11.45, 48.05, 11.75, 48.25],
 		"name": "OpenStreetMap Drive",
-		"version": "1.1",
-		"description": "Roads and buildings from OpenStreetMap for the driving game osmDrive",
+		"version": "1.2",
+		"description": "Roads, buildings and trees from OpenStreetMap for the driving game osmDrive",
 		"compress": "gzip",
 		"metadata": {
 			"attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>"

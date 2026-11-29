@@ -6,6 +6,8 @@ or
 building:part=
 or
 traffic_calming=
+or
+natural=tree =tree_row
 
 --drop-author
 
