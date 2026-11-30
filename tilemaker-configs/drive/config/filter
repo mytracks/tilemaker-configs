@@ -1,0 +1,14 @@
+--keep=
+highway=
+or
+building=
+or
+building:part=
+or
+traffic_calming=
+or
+natural=tree =tree_row
+
+--drop-author
+
+--drop-version
