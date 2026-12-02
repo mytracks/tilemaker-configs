@@ -527,6 +527,9 @@ public class Transportation implements
         .setAttr(Fields.RAMP, element.isRamp() ? 1L : null)
         .setAttrWithMinzoom(Fields.BRUNNEL, brunnel(element.isBridge(), element.isTunnel(), element.isFord()), 10)
         .setAttrWithMinzoom(Fields.LAYER, nullIfLong(element.layer(), 0), 9)
+        // z14 only: whether osmDrive's scene draws masts and an overhead wire along the track
+        // (contact_line), as mapped: contact_line, rail, yes, no and others.
+        .setAttrWithMinzoom("electrified", SceneDetails.text(element.source().getString("electrified")), 14)
         .setSortKey(element.zOrder())
         .setMinPixelSize(0) // merge during post-processing, then limit by size
         .setMinZoom(minzoom);

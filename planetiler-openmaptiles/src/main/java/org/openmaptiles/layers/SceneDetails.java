@@ -29,6 +29,16 @@ final class SceneDetails {
     "crossing", "crossing"
   );
 
+  /**
+   * Where a road ({@code railway=level_crossing}) or a path ({@code railway=crossing}) crosses a
+   * railway: osmDrive draws its barriers and lights. A railway's tag comes first, since a path's
+   * crossing of a railway often carries {@code highway=crossing} too.
+   */
+  private static final Map<String, String> RAIL_CROSSING_KINDS = Map.of(
+    "level_crossing", "level_crossing",
+    "crossing", "rail_crossing"
+  );
+
   private static final Set<String> LEAF_TYPES = Set.of("broadleaved", "needleleaved", "mixed", "leafless");
 
   /** A building passage or a roofed way: buildings open for it, it is no tunnel. */
@@ -98,7 +108,8 @@ final class SceneDetails {
   /**
    * The road points and trees, from every OSM element: a node tagged as traffic signals or a
    * crossing becomes a point of {@code road_point} with its {@code kind} (and a crossing's
-   * {@code crossing}); a tree ({@code natural=tree}) a point and a row of trees
+   * {@code crossing}), a crossing of a railway one of kind {@code level_crossing} (a road's) or
+   * {@code rail_crossing} (a path's) with its {@code barrier} and {@code light}; a tree ({@code natural=tree}) a point and a row of trees
    * ({@code natural=tree_row}) a line of {@code tree}, with {@code leaf_type}, {@code genus} and
    * {@code height} and {@code crown} (the crown's diameter) in meters. Zoom 14 only.
    */
@@ -115,7 +126,18 @@ final class SceneDetails {
     if (!feature.isPoint()) {
       return;
     }
-    // Map.of and Set.of refuse null keys: most elements have no highway.
+    // Map.of and Set.of refuse null keys: most elements have no railway and no highway.
+    String railway = feature.getString("railway");
+    String railCrossing = railway != null ? RAIL_CROSSING_KINDS.get(railway) : null;
+    if (railCrossing != null) {
+      features.point(ROAD_POINT_LAYER)
+        .setBufferPixels(BUFFER_SIZE)
+        .setMinZoom(14)
+        .setAttr("kind", railCrossing)
+        .setAttr("barrier", text(feature.getString("crossing:barrier")))
+        .setAttr("light", text(feature.getString("crossing:light")));
+      return;
+    }
     String highway = feature.getString("highway");
     String kind = highway != null ? POINT_KINDS.get(highway) : null;
     if (kind == null) {

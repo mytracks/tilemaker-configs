@@ -73,6 +73,8 @@ which these layers replace:
   (each way's own, which the merged lines of `transportation_name` cannot place on a street), and
   `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
   `yes`, `arcade`, `colonnade`), which `brunnel` calls a tunnel.
+* **Railways at zoom 14:** `electrified` as mapped (`contact_line`, `rail`, `no` …), so that a
+  track can get masts and an overhead wire.
 * **Sports grounds at zoom 14:** `sport` and `surface` as mapped on the `landuse` areas of class
   `pitch` and `track`, so that a pitch can get its sport's lines and goals and its surface's colour
   (`soccer` on `grass`, `tennis` on `clay`, an `athletics` track on `tartan`). The `poi` layer's
@@ -81,7 +83,11 @@ which these layers replace:
   areas at zoom 14 carry a sport and 70 % a surface.
 * **`road_point` at zoom 14:** traffic signals (`kind` = `signals`) and crossings (`kind` =
   `crossing`, with the node's `crossing`), the nodes osmDrive draws as traffic lights and zebra
-  stripes.
+  stripes; and crossings of a railway, by a road (`kind` = `level_crossing`, from
+  `railway=level_crossing`) or by a path (`kind` = `rail_crossing`, from `railway=crossing`), with
+  `barrier` (`crossing:barrier`: `no`, `half`, `double_half`, `full` …) and `light`
+  (`crossing:light`). In greater Munich (11.30–11.80° E, 47.95–48.30° N) there are 346 and 189 of
+  them, and `electrified` is set on 95 % of 1,270 railway lines at zoom 14.
 * **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
   (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
