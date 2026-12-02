@@ -59,3 +59,32 @@ at zoom 14:
   `shelter_type` and `fee` as the data has them, trimmed and cut at 255 characters, and `beds` and
   `capacity` as numbers. Only zoom 14 carries them, the zoom the app's place index reads; a POI
   without a tag carries nothing for it.
+
+`Building.java` (the OpenMapTiles layer of Planetiler v0.7.0), `Transportation.java` and
+`SceneDetails.java` add at zoom 14 what osmDrive's kart game and flyover need to draw a place's
+world from these tiles, so that myTracks Neo, which takes them in, needs no tile set of its own for
+them. The values follow the `drive` tile set's (see [drive](./tilemaker-configs/drive/)):
+
+* **Buildings at zoom 14:** `kind` (the value of `building`, or of `building:part` for a part; none
+  for `yes`), `part` (1 for a `building:part`), `height` and `min_height` as mapped in meters (else
+  `building:height`, `building:min_height`; `render_height` is an estimate where none is mapped),
+  `levels` and `min_level` (from `building:levels`, `building:min_level`), `roof_shape`,
+  `roof_height` (meters), `roof_levels` and `roof_colour`. Lengths in feet are converted.
+* **Roads at zoom 14:** `width` in meters as mapped, `lanes` (a whole count), `name` and `ref`
+  (each way's own, which the merged lines of `transportation_name` cannot place on a street), and
+  `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
+  `yes`, `arcade`, `colonnade`), which `brunnel` calls a tunnel.
+* **`road_point` at zoom 14:** traffic signals (`kind` = `signals`) and crossings (`kind` =
+  `crossing`, with the node's `crossing`), the nodes osmDrive draws as traffic lights and zebra
+  stripes.
+* **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
+  (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
+  `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
+
+The two layers come from the transportation layer, which receives every OSM element for them
+(`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. Measured on the
+centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after
+(+12.5 %); uncompressed the buildings grow by 31 % (their more varied attributes merge fewer of them
+into one feature), the roads by 19 %, and the new layers take 400 KB (20,121 trees) and 148 KB
+(6,552 points). The `drive` set's lanes per direction, turn lanes, sidewalks, speed limits,
+priority roads and other road points are not carried over: osmDrive no longer reads them.
