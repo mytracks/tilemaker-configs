@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * (and myTracks Neo, which takes them in) read the world from these tiles instead of a tile set of
  * their own: the layers {@code road_point} and {@code tree}, and the parsing of lengths and counts the
  * building and transportation layers' additions share. The values follow the former {@code drive}
- * tile set's ({@code tilemaker-configs/drive}).
+ * tile set's, which tilemaker built and these layers replace.
  */
 final class SceneDetails {
 

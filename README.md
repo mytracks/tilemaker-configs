@@ -6,8 +6,6 @@ The configuration in the [routes](./routes/) folder extracts all kinds of _route
 
 The [pistes](./pistes/) folder contains a configuration for ski pistes.
 
-The [drive](./tilemaker-configs/drive/) folder contains the configuration of the `drive` tile set: roads and buildings for the driving game osmDrive, for a region and at zoom 14 only.
-
 ## Prerequisites
 
 * [osmconvert](https://wiki.openstreetmap.org/wiki/Osmconvert)
@@ -63,7 +61,8 @@ at zoom 14:
 `Building.java` (the OpenMapTiles layer of Planetiler v0.7.0), `Transportation.java` and
 `SceneDetails.java` add at zoom 14 what osmDrive's kart game and flyover need to draw a place's
 world from these tiles, so that myTracks Neo, which takes them in, needs no tile set of its own for
-them. The values follow the `drive` tile set's (see [drive](./tilemaker-configs/drive/)):
+them. The values follow those of the former `drive` tile set, which tilemaker built for osmDrive and
+which these layers replace:
 
 * **Buildings at zoom 14:** `kind` (the value of `building`, or of `building:part` for a part; none
   for `yes`), `part` (1 for a `building:part`), `height` and `min_height` as mapped in meters (else
@@ -86,5 +85,5 @@ The two layers come from the transportation layer, which receives every OSM elem
 centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after
 (+12.5 %); uncompressed the buildings grow by 31 % (their more varied attributes merge fewer of them
 into one feature), the roads by 19 %, and the new layers take 400 KB (20,121 trees) and 148 KB
-(6,552 points). The `drive` set's lanes per direction, turn lanes, sidewalks, speed limits,
+(6,552 points). The former `drive` set's lanes per direction, turn lanes, sidewalks, speed limits,
 priority roads and other road points are not carried over: osmDrive no longer reads them.
