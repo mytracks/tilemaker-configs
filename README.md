@@ -58,8 +58,8 @@ at zoom 14:
   `capacity` as numbers. Only zoom 14 carries them, the zoom the app's place index reads; a POI
   without a tag carries nothing for it.
 
-`Building.java` (the OpenMapTiles layer of Planetiler v0.7.0), `Transportation.java` and
-`SceneDetails.java` add at zoom 14 what osmDrive's kart game and flyover need to draw a place's
+`Building.java` and `Landuse.java` (the OpenMapTiles layers of Planetiler v0.7.0),
+`Transportation.java` and `SceneDetails.java` add at zoom 14 what osmDrive's kart game and flyover need to draw a place's
 world from these tiles, so that myTracks Neo, which takes them in, needs no tile set of its own for
 them. The values follow those of the former `drive` tile set, which tilemaker built for osmDrive and
 which these layers replace:
@@ -73,6 +73,12 @@ which these layers replace:
   (each way's own, which the merged lines of `transportation_name` cannot place on a street), and
   `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
   `yes`, `arcade`, `colonnade`), which `brunnel` calls a tunnel.
+* **Sports grounds at zoom 14:** `sport` and `surface` as mapped on the `landuse` areas of class
+  `pitch` and `track`, so that a pitch can get its sport's lines and goals and its surface's colour
+  (`soccer` on `grass`, `tennis` on `clay`, an `athletics` track on `tartan`). The `poi` layer's
+  point of a pitch carries the sport as its `subclass`, but no surface, and not every area has a
+  point inside it. In the north of Munich (11.45–11.65° E, 48.08–48.20° N) 97 % of 1,902 pitch
+  areas at zoom 14 carry a sport and 70 % a surface.
 * **`road_point` at zoom 14:** traffic signals (`kind` = `signals`) and crossings (`kind` =
   `crossing`, with the node's `crossing`), the nodes osmDrive draws as traffic lights and zebra
   stripes.
