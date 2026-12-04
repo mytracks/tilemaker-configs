@@ -94,6 +94,7 @@ public class Transportation implements
   OpenMapTilesProfile.NaturalEarthProcessor,
   OpenMapTilesProfile.FeaturePostProcessor,
   OpenMapTilesProfile.OsmRelationPreprocessor,
+  OpenMapTilesProfile.OsmAllProcessor,
   OpenMapTilesProfile.IgnoreWikidata {
 
   /*
@@ -341,6 +342,12 @@ public class Transportation implements
     return all.isEmpty() ? null : all.get(0);
   }
 
+  /** The layers road_point and tree for osmDrive's scene, at zoom 14 (see SceneDetails). */
+  @Override
+  public void processAllOsm(SourceFeature feature, FeatureCollector features) {
+    SceneDetails.process(feature, features);
+  }
+
   @Override
   public void process(Tables.OsmHighwayLinestring element, FeatureCollector features) {
     if (element.isArea()) {
@@ -402,6 +409,15 @@ public class Transportation implements
         .setAttrWithMinzoom("smoothness", nullIfEmpty(element.source().getString("smoothness")), 14)
         .setAttrWithMinzoom("oneway_bicycle", nullIfEmpty(element.source().getString("oneway:bicycle")), 14)
         .setAttrWithMinzoom("incline", nullIfEmpty(element.source().getString("incline")), 14)
+        // z14 only: what osmDrive's scene needs of a road (see SceneDetails): its width as mapped in
+        // meters, its lanes (for a width where none is mapped), its name and number (the street
+        // name signs, which transportation_name's merged lines cannot place), and whether it is a
+        // building passage, which brunnel calls a tunnel
+        .setAttrWithMinzoom("width", SceneDetails.meters(element.source().getString("width")), 14)
+        .setAttrWithMinzoom("lanes", SceneDetails.count(element.source().getString("lanes")), 14)
+        .setAttrWithMinzoom("name", nullIfEmpty(element.name()), 14)
+        .setAttrWithMinzoom("ref", nullIfEmpty(element.ref()), 14)
+        .setAttrWithMinzoom("passage", SceneDetails.isPassage(element.source()) ? 1 : null, 14)
         .setMinPixelSize(0) // merge during post-processing, then limit by size
         // Rendering simplifies each way on its own before postProcess merges them; at z14 that
         // too drops a junction's vertex from a way running straight through it (see postProcess)
@@ -511,6 +527,9 @@ public class Transportation implements
         .setAttr(Fields.RAMP, element.isRamp() ? 1L : null)
         .setAttrWithMinzoom(Fields.BRUNNEL, brunnel(element.isBridge(), element.isTunnel(), element.isFord()), 10)
         .setAttrWithMinzoom(Fields.LAYER, nullIfLong(element.layer(), 0), 9)
+        // z14 only: whether osmDrive's scene draws masts and an overhead wire along the track
+        // (contact_line), as mapped: contact_line, rail, yes, no and others.
+        .setAttrWithMinzoom("electrified", SceneDetails.text(element.source().getString("electrified")), 14)
         .setSortKey(element.zOrder())
         .setMinPixelSize(0) // merge during post-processing, then limit by size
         .setMinZoom(minzoom);

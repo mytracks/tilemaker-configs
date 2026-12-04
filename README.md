@@ -6,8 +6,6 @@ The configuration in the [routes](./routes/) folder extracts all kinds of _route
 
 The [pistes](./pistes/) folder contains a configuration for ski pistes.
 
-The [drive](./tilemaker-configs/drive/) folder contains the configuration of the `drive` tile set: roads and buildings for the driving game osmDrive, for a region and at zoom 14 only.
-
 ## Prerequisites
 
 * [osmconvert](https://wiki.openstreetmap.org/wiki/Osmconvert)
@@ -59,3 +57,50 @@ at zoom 14:
   `shelter_type` and `fee` as the data has them, trimmed and cut at 255 characters, and `beds` and
   `capacity` as numbers. Only zoom 14 carries them, the zoom the app's place index reads; a POI
   without a tag carries nothing for it.
+
+`Building.java` and `Landuse.java` (the OpenMapTiles layers of Planetiler v0.7.0),
+`Transportation.java` and `SceneDetails.java` add at zoom 14 what osmDrive's kart game and flyover need to draw a place's
+world from these tiles, so that myTracks Neo, which takes them in, needs no tile set of its own for
+them. The values follow those of the former `drive` tile set, which tilemaker built for osmDrive and
+which these layers replace:
+
+* **Buildings at zoom 14:** `kind` (the value of `building`, or of `building:part` for a part; none
+  for `yes`), `part` (1 for a `building:part`), `height` and `min_height` as mapped in meters (else
+  `building:height`, `building:min_height`; `render_height` is an estimate where none is mapped),
+  `levels` and `min_level` (from `building:levels`, `building:min_level`), `roof_shape`,
+  `roof_height` (meters), `roof_levels` and `roof_colour`. Lengths in feet are converted. How the
+  mapped shape is laid, for landmarks mapped in parts (myTracks Neo's `shape-buildings-as-mapped`):
+  `roof_direction` (degrees from north clockwise, whole; `roof:direction` given as one of the
+  sixteen compass points `N` … `NNW` is converted, anything else left out), `roof_orientation`
+  (`along` or `across` only), `shape` (the value of `building:shape`, such as `sphere`) and
+  `roof_material`. Each only where mapped.
+* **Roads at zoom 14:** `width` in meters as mapped, `lanes` (a whole count), `name` and `ref`
+  (each way's own, which the merged lines of `transportation_name` cannot place on a street), and
+  `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
+  `yes`, `arcade`, `colonnade`), which `brunnel` calls a tunnel.
+* **Railways at zoom 14:** `electrified` as mapped (`contact_line`, `rail`, `no` …), so that a
+  track can get masts and an overhead wire.
+* **Sports grounds at zoom 14:** `sport` and `surface` as mapped on the `landuse` areas of class
+  `pitch` and `track`, so that a pitch can get its sport's lines and goals and its surface's colour
+  (`soccer` on `grass`, `tennis` on `clay`, an `athletics` track on `tartan`). The `poi` layer's
+  point of a pitch carries the sport as its `subclass`, but no surface, and not every area has a
+  point inside it. In the north of Munich (11.45–11.65° E, 48.08–48.20° N) 97 % of 1,902 pitch
+  areas at zoom 14 carry a sport and 70 % a surface.
+* **`road_point` at zoom 14:** traffic signals (`kind` = `signals`) and crossings (`kind` =
+  `crossing`, with the node's `crossing`), the nodes osmDrive draws as traffic lights and zebra
+  stripes; and crossings of a railway, by a road (`kind` = `level_crossing`, from
+  `railway=level_crossing`) or by a path (`kind` = `rail_crossing`, from `railway=crossing`), with
+  `barrier` (`crossing:barrier`: `no`, `half`, `double_half`, `full` …) and `light`
+  (`crossing:light`). In greater Munich (11.30–11.80° E, 47.95–48.30° N) there are 346 and 189 of
+  them, and `electrified` is set on 95 % of 1,270 railway lines at zoom 14.
+* **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
+  (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
+  `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
+
+The two layers come from the transportation layer, which receives every OSM element for them
+(`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. Measured on the
+centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after
+(+12.5 %); uncompressed the buildings grow by 31 % (their more varied attributes merge fewer of them
+into one feature), the roads by 19 %, and the new layers take 400 KB (20,121 trees) and 148 KB
+(6,552 points). The former `drive` set's lanes per direction, turn lanes, sidewalks, speed limits,
+priority roads and other road points are not carried over: osmDrive no longer reads them.
