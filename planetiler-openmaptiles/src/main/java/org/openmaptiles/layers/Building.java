@@ -53,6 +53,7 @@ import com.onthegomap.planetiler.util.Translations;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.openmaptiles.OpenMapTilesProfile;
 import org.openmaptiles.generated.OpenMapTilesSchema;
 import org.openmaptiles.generated.Tables;
@@ -81,6 +82,9 @@ public class Building implements
    * total map generation time.  To disable it, set building_merge_z13 argument
    * to false.
    */
+
+  /** The values of roof:orientation: the ridge along the building's long side, or across it. */
+  private static final Set<String> ROOF_ORIENTATIONS = Set.of("along", "across");
 
   private static final Map<String, String> MATERIAL_COLORS = Map.ofEntries(
     entry("cement_block", "#6a7880"),
@@ -171,7 +175,8 @@ public class Building implements
       // z14 only: what osmDrive's scene needs to draw a building as mapped (see SceneDetails):
       // its kind (the value of building or building:part, none for "yes"), whether it is a part,
       // its height and lowest point as mapped (render_height is an estimate where none is), its
-      // levels, and its roof's shape, height and colour.
+      // levels, its roof's shape, height and colour, and its roof's direction, orientation and
+      // material and its shape.
       var source = element.source();
       boolean isPart = (element.building() == null || element.building().isBlank()) && element.buildingpart() != null;
       String kind = isPart ? element.buildingpart() : element.building();
@@ -187,7 +192,14 @@ public class Building implements
         .setAttrWithMinzoom("roof_shape", SceneDetails.text(source.getString("roof:shape")), 14)
         .setAttrWithMinzoom("roof_height", SceneDetails.meters(source.getString("roof:height")), 14)
         .setAttrWithMinzoom("roof_levels", SceneDetails.plainNumber(source.getString("roof:levels")), 14)
-        .setAttrWithMinzoom("roof_colour", SceneDetails.text(source.getString("roof:colour")), 14);
+        .setAttrWithMinzoom("roof_colour", SceneDetails.text(source.getString("roof:colour")), 14)
+        // How the mapped shape is laid (myTracks Neo's shape-buildings-as-mapped): which way a
+        // skillion roof falls, whether a ridge runs across, a ball, and what the roof is made of.
+        .setAttrWithMinzoom("roof_direction", SceneDetails.degrees(source.getString("roof:direction")), 14)
+        .setAttrWithMinzoom("roof_orientation",
+          SceneDetails.oneOf(source.getString("roof:orientation"), ROOF_ORIENTATIONS), 14)
+        .setAttrWithMinzoom("shape", SceneDetails.text(source.getString("building:shape")), 14)
+        .setAttrWithMinzoom("roof_material", SceneDetails.text(source.getString("roof:material")), 14);
       if (mergeZ13Buildings) {
         feature
           .setMinPixelSize(0.1)

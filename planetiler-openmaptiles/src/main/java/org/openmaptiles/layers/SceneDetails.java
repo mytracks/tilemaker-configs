@@ -99,6 +99,36 @@ final class SceneDetails {
     return tag instanceof String value && !value.isBlank() ? value : null;
   }
 
+  /** The sixteen compass points, in order from north clockwise, 22.5 degrees apart. */
+  private static final java.util.List<String> COMPASS_POINTS = java.util.List.of(
+    "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
+  );
+
+  /**
+   * A direction in degrees from north clockwise, from 0 up to 360, rounded to a whole degree:
+   * a number of degrees, or one of the sixteen compass points ({@code roof:direction} is mapped
+   * both ways); null for anything else.
+   */
+  static Integer degrees(Object tag) {
+    if (!(tag instanceof String value) || value.isBlank()) {
+      return null;
+    }
+    int point = COMPASS_POINTS.indexOf(value.trim().toUpperCase(Locale.ROOT));
+    if (point >= 0) {
+      return (int) Math.round(point * 22.5) % 360;
+    }
+    Double number = plainNumber(value);
+    if (number == null) {
+      return null;
+    }
+    return (int) (Math.round(number) % 360);
+  }
+
+  /** The tag's value if it is one of the given ones, else null. */
+  static String oneOf(Object tag, Set<String> values) {
+    return tag instanceof String value && values.contains(value) ? value : null;
+  }
+
   /** Whether a highway is a building passage or covered, which OpenMapTiles' brunnel calls a tunnel. */
   static boolean isPassage(SourceFeature feature) {
     String covered = feature.getString("covered");

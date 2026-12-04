@@ -68,7 +68,12 @@ which these layers replace:
   for `yes`), `part` (1 for a `building:part`), `height` and `min_height` as mapped in meters (else
   `building:height`, `building:min_height`; `render_height` is an estimate where none is mapped),
   `levels` and `min_level` (from `building:levels`, `building:min_level`), `roof_shape`,
-  `roof_height` (meters), `roof_levels` and `roof_colour`. Lengths in feet are converted.
+  `roof_height` (meters), `roof_levels` and `roof_colour`. Lengths in feet are converted. How the
+  mapped shape is laid, for landmarks mapped in parts (myTracks Neo's `shape-buildings-as-mapped`):
+  `roof_direction` (degrees from north clockwise, whole; `roof:direction` given as one of the
+  sixteen compass points `N` … `NNW` is converted, anything else left out), `roof_orientation`
+  (`along` or `across` only), `shape` (the value of `building:shape`, such as `sphere`) and
+  `roof_material`. Each only where mapped.
 * **Roads at zoom 14:** `width` in meters as mapped, `lanes` (a whole count), `name` and `ref`
   (each way's own, which the merged lines of `transportation_name` cannot place on a street), and
   `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
