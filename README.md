@@ -73,7 +73,23 @@ which these layers replace:
   `roof_direction` (degrees from north clockwise, whole; `roof:direction` given as one of the
   sixteen compass points `N` … `NNW` is converted, anything else left out), `roof_orientation`
   (`along` or `across` only), `shape` (the value of `building:shape`, such as `sphere`) and
-  `roof_material`. Each only where mapped.
+  `roof_material`. Each only where mapped. A terminal of an airport mapped without a value of its
+  own (`aeroway=terminal` on a `building=yes` or a `building:part=yes`, or with no building tag)
+  has the `kind` `terminal`, by which myTracks Neo tells it; a value of its own
+  (`transportation`) stays.
+* **Lighthouses at zoom 14** (myTracks Neo's `build-lighthouses`): a building or part that is a
+  lighthouse (`man_made=lighthouse`, `tower:type=lighthouse`, or the value `lighthouse`) carries
+  `lighthouse` = 1, `mark_colour` (`seamark:landmark:colour` as mapped, lower case, a list joined
+  by `;` such as `red;white`) and `mark_pattern` (`seamark:landmark:colour_pattern`, one of
+  `horizontal`, `vertical`, `diagonal`, `squared`, `stripes`, `border`, `cross`, `saltire`).
+  Where no height is mapped, `seamark:landmark:height` (the structure's height above the ground)
+  stands in, for `height` and `render_height`. A lighthouse mapped without a building
+  (`man_made=lighthouse` and neither `building` nor `building:part`) is written into the
+  `building` layer too: a node as a **point**, an area as a polygon with `render_height` and
+  `render_min_height`, both with `lighthouse`, `height`, `colour` (`building:colour`, else
+  `colour`), `mark_colour` and `mark_pattern`. Two thirds of the lighthouses on the German coasts
+  are nodes alone, the lights on mole heads among them. A `fill` layer of a map style draws no
+  points, so the 2D map does not change.
 * **Roads at zoom 14:** `width` in meters as mapped, `lanes` (a whole count), `name` and `ref`
   (each way's own, which the merged lines of `transportation_name` cannot place on a street), and
   `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
@@ -98,9 +114,31 @@ which these layers replace:
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
 
 The two layers come from the transportation layer, which receives every OSM element for them
-(`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. Measured on the
+(`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. The lighthouses
+without a building come the same way, so they need the transportation layer in the build. Measured on the
 centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after
 (+12.5 %); uncompressed the buildings grow by 31 % (their more varied attributes merge fewer of them
 into one feature), the roads by 19 %, and the new layers take 400 KB (20,121 trees) and 148 KB
 (6,552 points). The former `drive` set's lanes per direction, turn lanes, sidewalks, speed limits,
 priority roads and other road points are not carried over: osmDrive no longer reads them.
+
+`Building.java` also writes heights at zoom 13, for the far ground of myTracks Neo's 3D views,
+where a skyline is to stand beyond the zoom-14 tiles round the place looked at:
+
+* **Building heights at zoom 13:** a building or part that stands out carries `render_height`,
+  rounded to one of the steps 25, 40, 60, 90, 130, 180, 250, 350, 500, 700 and 1000 m (the
+  nearest by ratio: 25 stands for 20 to 31 m). Lower buildings carry no attribute at zoom 13, as
+  before, and neither does the outline of a building relation, whose parts give its shape.
+  Zoom 13 merges nearby buildings of the same attributes into blocks and drops what stays small,
+  so every value splits the blocks; with the exact heights almost nothing would merge. A polygon
+  with a height is kept down to a tenth of a square tile pixel (a church tower), a block without
+  one from 4 square pixels on, as before. Outlines and parts are both written and are meant to be
+  drawn from the ground: of 262 outlines with parts in Midtown Manhattan, 152 are more than 20 m
+  lower than their parts, many of them mapped without a height. `--building_z13_heights_from`
+  sets the first step written (25; 16 is the lowest, 0 writes none).
+  Measured on Munich (35 tiles at zoom 13, Oberbayern extract): 1,924 KB gzipped before, 1,955 KB
+  after (+1.6 %), with 3,677 polygons carrying a height beside 17,666 without; from 16 m on it is
+  +4.0 %, from 40 m on +0.4 %. On the 2D map 1.2 % of the ground that buildings covered is no
+  longer covered and as much is newly covered (blocks merge in other pieces, and small towers
+  are kept), and 1.4 % is covered twice, where a part with a height lies on its lower outline,
+  as at zoom 14.

@@ -50,6 +50,8 @@ import com.onthegomap.planetiler.reader.osm.OsmRelationInfo;
 import com.onthegomap.planetiler.stats.Stats;
 import com.onthegomap.planetiler.util.MemoryEstimator;
 import com.onthegomap.planetiler.util.Translations;
+import com.onthegomap.planetiler.util.ZoomFunction;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,7 +107,41 @@ public class Building implements
     entry("sandstone", "#b4a995"), // same as stone
     entry("clay", "#9d8b75") // same as mud
   );
+
+  /*
+   * Heights at z13, for the far ground of myTracks Neo's 3D views: beyond the zoom-14 tiles
+   * round the place looked at, a skyline is to stand on, and z13 covers four times their ground
+   * with a quarter of their bytes.
+   *
+   * Only a building that stands out carries a height at z13: render_height, rounded to one of
+   * the steps below. Merging at z13 joins only buildings of the same attributes, so every value
+   * splits a city block into smaller pieces, of which the small ones are dropped; with the exact
+   * height almost nothing would merge. The ordinary buildings below the first step written
+   * (Z13_HEIGHTS_FROM) therefore carry none, and merge into blocks as they did. The steps grow
+   * by about a half each: from some kilometers away a tenth more or less of a tower's height
+   * does not show.
+   *
+   * Outlines and building parts are both written, each with its own step, and are meant to be
+   * drawn from the ground: of 262 outlines with parts in Midtown Manhattan (tile 14/4824/6157),
+   * 152 are more than 20 m lower than their parts, many of them mapped without a height, so
+   * that the outlines alone lose the skyline. The outline of a building relation carries no
+   * step: it has parts by definition, and they give its shape.
+   */
+  private static final int[] Z13_HEIGHT_STEPS = {16, 25, 40, 60, 90, 130, 180, 250, 350, 500, 700, 1000};
+
+  /** The first step written unless the build is told another (building_z13_heights_from). */
+  private static final int Z13_HEIGHTS_FROM = 25;
+
+  /*
+   * The smallest polygon kept at z13 among those with a height, by the area of its bounding box
+   * in square tile pixels (one pixel is some 13 m in Munich): a church tower or a slender
+   * high-rise is far smaller than the 4 square pixels a block of ordinary buildings needs, and
+   * is what a skyline is made of.
+   */
+  private static final double Z13_MIN_AREA_WITH_HEIGHT = 0.1;
+
   private final boolean mergeZ13Buildings;
+  private final int z13HeightsFrom;
 
   public Building(Translations translations, PlanetilerConfig config, Stats stats) {
     this.mergeZ13Buildings = config.arguments().getBoolean(
@@ -113,6 +149,42 @@ public class Building implements
       "building layer: merge nearby buildings at z13",
       true
     );
+    this.z13HeightsFrom = config.arguments().getInteger(
+      "building_z13_heights_from",
+      "building layer: buildings whose height rounds to this step or a higher one carry it as render_height at z13, in meters; 0 for none",
+      Z13_HEIGHTS_FROM
+    );
+  }
+
+  /**
+   * The step a height is rounded to at z13, or null for a building that carries none there: the
+   * nearest step by ratio, so that each step stands for heights from about four fifths to five
+   * fourths of its own.
+   */
+  static Integer z13Height(int renderHeight, int from) {
+    int[] steps = Z13_HEIGHT_STEPS;
+    // The lowest step reaches as far down, by ratio, as it reaches up.
+    if (from <= 0 || renderHeight < steps[0] / Math.sqrt((double) steps[1] / steps[0])) {
+      return null;
+    }
+    int step = steps[steps.length - 1];
+    for (int i = 0; i + 1 < steps.length; i++) {
+      if (renderHeight <= Math.sqrt((double) steps[i] * steps[i + 1])) {
+        step = steps[i];
+        break;
+      }
+    }
+    return step < from ? null : step;
+  }
+
+  /** A building's height as drawn where none is mapped: from its levels, else one low storey. */
+  static int renderHeight(Double height, Double levels) {
+    return (int) Math.ceil(height != null ? height : levels != null ? (levels * 3.66) : 5);
+  }
+
+  /** The height a building starts at, as drawn: as mapped, else from its lowest level, else the ground. */
+  static int renderMinHeight(Double minHeight, Double minLevels) {
+    return (int) Math.floor(minHeight != null ? minHeight : minLevels != null ? (minLevels * 3.66) : 0);
   }
 
   @Override
@@ -142,9 +214,18 @@ public class Building implements
       color = color.toLowerCase(Locale.ROOT);
     }
 
+    // A lighthouse (see SceneDetails): where no height is mapped, the seamark's height of the
+    // structure above the ground stands in, for the height as drawn too.
+    var source = element.source();
+    boolean isPart = (element.building() == null || element.building().isBlank()) && element.buildingpart() != null;
+    String kind = isPart ? element.buildingpart() : element.building();
+    boolean isLighthouse = "lighthouse".equals(kind) || SceneDetails.isLighthouse(source);
+    Double markHeight = isLighthouse ? SceneDetails.meters(source.getString("seamark:landmark:height")) : null;
+
     Double height = coalesce(
       parseDoubleOrNull(element.height()),
-      parseDoubleOrNull(element.buildingheight())
+      parseDoubleOrNull(element.buildingheight()),
+      markHeight
     );
     Double minHeight = coalesce(
       parseDoubleOrNull(element.minHeight()),
@@ -159,14 +240,17 @@ public class Building implements
       parseDoubleOrNull(element.buildingminLevel())
     );
 
-    int renderHeight = (int) Math.ceil(height != null ? height : levels != null ? (levels * 3.66) : 5);
-    int renderMinHeight = (int) Math.floor(minHeight != null ? minHeight : minLevels != null ? (minLevels * 3.66) : 0);
+    int renderHeight = renderHeight(height, levels);
+    int renderMinHeight = renderMinHeight(minHeight, minLevels);
 
     if (renderHeight < 3660 && renderMinHeight < 3660) {
+      // z13: the step of a building that stands out, none for an ordinary one and for the
+      // outline of a building relation (see Z13_HEIGHT_STEPS); z14: the height itself.
+      Integer z13Height = hide3d != null ? null : z13Height(renderHeight, z13HeightsFrom);
       var feature = features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
         .setMinZoom(13)
         .setMinPixelSize(2)
-        .setAttrWithMinzoom(Fields.RENDER_HEIGHT, renderHeight, 14)
+        .setAttr(Fields.RENDER_HEIGHT, (ZoomFunction<Integer>) zoom -> zoom >= 14 ? Integer.valueOf(renderHeight) : z13Height)
         .setAttrWithMinzoom(Fields.RENDER_MIN_HEIGHT, renderMinHeight, 14)
         .setAttrWithMinzoom(Fields.COLOUR, color, 14)
         .setAttrWithMinzoom(Fields.HIDE_3D, hide3d, 14)
@@ -177,14 +261,18 @@ public class Building implements
       // its height and lowest point as mapped (render_height is an estimate where none is), its
       // levels, its roof's shape, height and colour, and its roof's direction, orientation and
       // material and its shape.
-      var source = element.source();
-      boolean isPart = (element.building() == null || element.building().isBlank()) && element.buildingpart() != null;
-      String kind = isPart ? element.buildingpart() : element.building();
+      String kindWritten = "yes".equals(kind) ? null : SceneDetails.text(kind);
+      // An airport's terminal mapped without a building value of its own (aeroway=terminal on a
+      // building=yes, or with no building tag at all) is told by nothing else: myTracks Neo draws
+      // a terminal with glass fronts by this kind. A value of its own stays.
+      if (kindWritten == null && "terminal".equals(source.getString("aeroway"))) {
+        kindWritten = "terminal";
+      }
       feature
-        .setAttrWithMinzoom("kind", "yes".equals(kind) ? null : SceneDetails.text(kind), 14)
+        .setAttrWithMinzoom("kind", kindWritten, 14)
         .setAttrWithMinzoom("part", isPart ? 1 : null, 14)
         .setAttrWithMinzoom("height", coalesce(SceneDetails.meters(source.getString("height")),
-          SceneDetails.meters(source.getString("building:height"))), 14)
+          SceneDetails.meters(source.getString("building:height")), markHeight), 14)
         .setAttrWithMinzoom("min_height", coalesce(SceneDetails.meters(source.getString("min_height")),
           SceneDetails.meters(source.getString("building:min_height"))), 14)
         .setAttrWithMinzoom("levels", SceneDetails.plainNumber(source.getString("building:levels")), 14)
@@ -200,6 +288,9 @@ public class Building implements
           SceneDetails.oneOf(source.getString("roof:orientation"), ROOF_ORIENTATIONS), 14)
         .setAttrWithMinzoom("shape", SceneDetails.text(source.getString("building:shape")), 14)
         .setAttrWithMinzoom("roof_material", SceneDetails.text(source.getString("roof:material")), 14);
+      if (isLighthouse) {
+        SceneDetails.lighthouseMarks(source, feature);
+      }
       if (mergeZ13Buildings) {
         feature
           .setMinPixelSize(0.1)
@@ -211,10 +302,22 @@ public class Building implements
   @Override
   public List<VectorTile.Feature> postProcess(int zoom,
     List<VectorTile.Feature> items) throws GeometryException {
-    return (mergeZ13Buildings && zoom == 13) ?
-      FeatureMerge.mergeNearbyPolygons(items, 4, 4, 0.5, 0.5) :
-      // reduces the size of some heavy z14 tiles with many small buildings by 60% or more
-      FeatureMerge.mergeMultiPolygon(items);
+    if (mergeZ13Buildings && zoom == 13) {
+      // The buildings with a height apart from the ordinary ones: they are kept however small
+      // (see Z13_MIN_AREA_WITH_HEIGHT), and merge among those of their own step only.
+      List<VectorTile.Feature> ordinary = new ArrayList<>(items.size());
+      List<VectorTile.Feature> standingOut = new ArrayList<>();
+      for (var item : items) {
+        (item.attrs().containsKey(Fields.RENDER_HEIGHT) ? standingOut : ordinary).add(item);
+      }
+      List<VectorTile.Feature> result = new ArrayList<>(
+        FeatureMerge.mergeNearbyPolygons(ordinary, 4, 4, 0.5, 0.5));
+      result.addAll(FeatureMerge.mergeNearbyPolygons(standingOut,
+        Z13_MIN_AREA_WITH_HEIGHT, Z13_MIN_AREA_WITH_HEIGHT, 0.5, 0.5));
+      return result;
+    }
+    // reduces the size of some heavy z14 tiles with many small buildings by 60% or more
+    return FeatureMerge.mergeMultiPolygon(items);
   }
 
   private record BuildingRelationInfo(long id) implements OsmRelationInfo {
