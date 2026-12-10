@@ -548,6 +548,9 @@ public class Transportation implements
       .setAttr(Fields.LAYER, nullIfLong(element.layer(), 0))
       .setSortKey(element.zOrder())
       .setMinPixelSize(0) // merge during post-processing, then limit by size
+      // z14 unsimplified: an aerialway's nodes are its pylons, which stand almost on one straight
+      // line and would be dropped; the myTracks app draws its pylons where the line has its points
+      .setPixelToleranceAtMaxZoom(0)
       .setMinZoom(12);
   }
 
