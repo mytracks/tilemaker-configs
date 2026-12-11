@@ -111,6 +111,30 @@ final class SceneDetails {
     return tag instanceof String value && !value.isBlank() ? value : null;
   }
 
+  /** Lanes' arrows longer than this are cut: no real road has as many lanes. */
+  private static final int LANES_MAX_LENGTH = 120;
+
+  /**
+   * A road's lanes' arrows as mapped, {@code |}-separated from left to right (such as
+   * {@code left|through|through;right}), or null.
+   */
+  static String lanes(Object tag) {
+    String value = text(tag);
+    return value == null || value.strip().length() > LANES_MAX_LENGTH ? null : value.strip();
+  }
+
+  /** Whether a road is lit: {@code no} for no or a disused light, else {@code yes} for any time it is. */
+  static String lit(Object tag) {
+    String value = text(tag);
+    if (value == null) {
+      return null;
+    }
+    return switch (value.strip()) {
+      case "no", "disused" -> "no";
+      default -> "yes";
+    };
+  }
+
   /** The sixteen compass points, in order from north clockwise, 22.5 degrees apart. */
   private static final java.util.List<String> COMPASS_POINTS = java.util.List.of(
     "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
