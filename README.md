@@ -95,7 +95,9 @@ which these layers replace:
   `passage` = 1 for a building passage (`tunnel=building_passage`) or a covered way (`covered` =
   `yes`, `arcade`, `colonnade`), which `brunnel` calls a tunnel.
 * **Railways at zoom 14:** `electrified` as mapped (`contact_line`, `rail`, `no` …), so that a
-  track can get masts and an overhead wire.
+  track can get masts and an overhead wire; and `monorail` as mapped (`hanging` for the Wuppertal
+  Schwebebahn, the Düsseldorf SkyTrain and the Dortmund H-Bahn, `rubber_tyres` for Frankfurt's
+  SkyLine …), so that a suspended railway's cars can hang under its girder.
 * **Sports grounds at zoom 14:** `sport` and `surface` as mapped on the `landuse` areas of class
   `pitch` and `track`, so that a pitch can get its sport's lines and goals and its surface's colour
   (`soccer` on `grass`, `tennis` on `clay`, an `athletics` track on `tartan`). The `poi` layer's

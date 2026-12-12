@@ -155,12 +155,15 @@ public class Poi implements
     String clazz;
     String subclass;
     String typeKey;
+    // Most memorials carry no memorial=* type; Set.of(…).contains(null) throws, so the type is
+    // looked up only where there is one, and a memorial without one is kept.
+    String memorialType = feature.getString("memorial");
     if ("fountain".equals(feature.getString("amenity"))) {
       clazz = "fountain";
       subclass = "fountain";
       typeKey = "fountain";
     } else if ("memorial".equals(feature.getString("historic")) && !feature.hasTag("tourism", "artwork")
-      && !SMALL_MEMORIALS.contains(feature.getString("memorial"))) {
+      && (memorialType == null || !SMALL_MEMORIALS.contains(memorialType))) {
       clazz = "memorial";
       subclass = "memorial";
       typeKey = "memorial";

@@ -541,6 +541,9 @@ public class Transportation implements
         // z14 only: whether osmDrive's scene draws masts and an overhead wire along the track
         // (contact_line), as mapped: contact_line, rail, yes, no and others.
         .setAttrWithMinzoom("electrified", SceneDetails.text(element.source().getString("electrified")), 14)
+        // z14 only: how a monorail is built, as mapped (hanging, rubber_tyres, straddle …), so that
+        // the 3D world can hang the Wuppertal Schwebebahn's cars under its girder.
+        .setAttrWithMinzoom("monorail", SceneDetails.text(element.source().getString("monorail")), 14)
         .setSortKey(element.zOrder())
         .setMinPixelSize(0) // merge during post-processing, then limit by size
         .setMinZoom(minzoom);
