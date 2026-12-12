@@ -64,12 +64,14 @@ import org.openmaptiles.generated.Tables;
  * <a href="https://github.com/openmaptiles/openmaptiles/tree/master/layers/landuse">OpenMapTiles landuse sql files</a>.
  * <p>
  * Copied from Planetiler v0.7.0 and extended with a pitch's and a track's {@code sport} and
- * {@code surface} at zoom 14 for osmDrive.
+ * {@code surface} at zoom 14 for osmDrive, and with the areas of car parks at zoom 14 for myTracks
+ * Neo's 3D world.
  */
 public class Landuse implements
   OpenMapTilesSchema.Landuse,
   OpenMapTilesProfile.NaturalEarthProcessor,
   OpenMapTilesProfile.FeaturePostProcessor,
+  OpenMapTilesProfile.OsmAllProcessor,
   Tables.OsmLandusePolygon.Handler {
 
   private static final ZoomFunction<Number> MIN_PIXEL_SIZE_THRESHOLDS = ZoomFunction.fromMaxZoomThresholds(Map.of(
@@ -86,6 +88,9 @@ public class Landuse implements
 
   /** The classes that carry a sport and a surface at zoom 14: pitches and running tracks. */
   private static final Set<String> SPORT_CLASSES = Set.of("pitch", "track");
+
+  /** The class of a car park's area, which no map style draws. */
+  private static final String CLASS_PARKING = "parking";
 
   public Landuse(Translations translations, PlanetilerConfig config, Stats stats) {}
 
@@ -137,6 +142,27 @@ public class Landuse implements
           .setAttrWithMinzoom("surface", SceneDetails.text(source.getString("surface")), 14);
       }
     }
+  }
+
+  /**
+   * The areas of car parks ({@code amenity=parking}), at zoom 14, which the schema's landuse table
+   * does not read: myTracks Neo draws a car park on the surface with its bays and parked cars in its
+   * 3D world (change {@code build-cemeteries-and-car-parks}). The area is of class {@code parking}
+   * with its {@code parking} value as mapped ({@code surface}, {@code multi-storey},
+   * {@code underground}, {@code rooftop} …), by which the app leaves out the car parks that do not
+   * lie on the ground. The poi layer keeps the car park's point, which carries no extent. No map
+   * style draws the class, so the 2D map stays as it is.
+   */
+  @Override
+  public void processAllOsm(SourceFeature feature, FeatureCollector features) {
+    if (!feature.hasTag("amenity", "parking") || feature.isPoint() || !feature.canBePolygon()) {
+      return;
+    }
+    features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
+      .setAttr(Fields.CLASS, CLASS_PARKING)
+      .setAttr("parking", SceneDetails.text(feature.getString("parking")))
+      .setMinZoom(14)
+      .setMinPixelSizeOverrides(MIN_PIXEL_SIZE_THRESHOLDS);
   }
 
   @Override
