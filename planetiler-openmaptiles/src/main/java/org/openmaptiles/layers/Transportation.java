@@ -106,6 +106,7 @@ public class Transportation implements
   private static final Logger LOGGER = LoggerFactory.getLogger(Transportation.class);
   private static final Pattern GREAT_BRITAIN_REF_NETWORK_PATTERN = Pattern.compile("^[AM][0-9AM()]+");
   private static final MultiExpression.Index<String> classMapping = FieldMappings.Class.index();
+  private static final Set<String> YES_NO = Set.of("yes", "no");
   private static final Set<String> RAILWAY_RAIL_VALUES = Set.of(
     FieldValues.SUBCLASS_RAIL,
     FieldValues.SUBCLASS_NARROW_GAUGE,
@@ -418,6 +419,16 @@ public class Transportation implements
         .setAttrWithMinzoom("name", nullIfEmpty(element.name()), 14)
         .setAttrWithMinzoom("ref", nullIfEmpty(element.ref()), 14)
         .setAttrWithMinzoom("passage", SceneDetails.isPassage(element.source()) ? 1 : null, 14)
+        // z14 only: what myTracks Neo needs to draw a road's lanes (change build-small-structures,
+        // for a later change on the streets' look): its lanes in each direction, their arrows as
+        // mapped, whether it has lane markings at all, and whether it is lit
+        .setAttrWithMinzoom("lanes_forward", SceneDetails.count(element.source().getString("lanes:forward")), 14)
+        .setAttrWithMinzoom("lanes_backward", SceneDetails.count(element.source().getString("lanes:backward")), 14)
+        .setAttrWithMinzoom("turn_lanes", SceneDetails.lanes(element.source().getString("turn:lanes")), 14)
+        .setAttrWithMinzoom("turn_lanes_forward", SceneDetails.lanes(element.source().getString("turn:lanes:forward")), 14)
+        .setAttrWithMinzoom("turn_lanes_backward", SceneDetails.lanes(element.source().getString("turn:lanes:backward")), 14)
+        .setAttrWithMinzoom("lane_markings", SceneDetails.oneOf(element.source().getString("lane_markings"), YES_NO), 14)
+        .setAttrWithMinzoom("lit", SceneDetails.lit(element.source().getString("lit")), 14)
         .setMinPixelSize(0) // merge during post-processing, then limit by size
         // Rendering simplifies each way on its own before postProcess merges them; at z14 that
         // too drops a junction's vertex from a way running straight through it (see postProcess)
@@ -548,6 +559,9 @@ public class Transportation implements
       .setAttr(Fields.LAYER, nullIfLong(element.layer(), 0))
       .setSortKey(element.zOrder())
       .setMinPixelSize(0) // merge during post-processing, then limit by size
+      // z14 unsimplified: an aerialway's nodes are its pylons, which stand almost on one straight
+      // line and would be dropped; the myTracks app draws its pylons where the line has its points
+      .setPixelToleranceAtMaxZoom(0)
       .setMinZoom(12);
   }
 

@@ -1,5 +1,7 @@
 package org.openmaptiles.layers;
 
+import static org.openmaptiles.util.Utils.coalesce;
+
 import com.onthegomap.planetiler.FeatureCollector;
 import com.onthegomap.planetiler.reader.SourceFeature;
 import java.util.Locale;
@@ -7,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.openmaptiles.generated.OpenMapTilesSchema;
 
 /**
  * What osmDrive needs at zoom 14 beyond OpenMapTiles' own attributes, so that its kart game and flyover
@@ -14,6 +17,10 @@ import java.util.regex.Pattern;
  * their own: the layers {@code road_point} and {@code tree}, and the parsing of lengths and counts the
  * building and transportation layers' additions share. The values follow the former {@code drive}
  * tile set's, which tilemaker built and these layers replace.
+ * <p>
+ * And what myTracks Neo needs to draw lighthouses: the marks every lighthouse of the
+ * {@code building} layer carries, and the lighthouses mapped without a building, which the
+ * building layer's own mapping does not see.
  */
 final class SceneDetails {
 
@@ -40,6 +47,11 @@ final class SceneDetails {
   );
 
   private static final Set<String> LEAF_TYPES = Set.of("broadleaved", "needleleaved", "mixed", "leafless");
+
+  /** The values of seamark:landmark:colour_pattern, the scheme's own list. */
+  private static final Set<String> MARK_PATTERNS = Set.of(
+    "horizontal", "vertical", "diagonal", "squared", "stripes", "border", "cross", "saltire"
+  );
 
   /** A building passage or a roofed way: buildings open for it, it is no tunnel. */
   private static final Set<String> COVERED = Set.of("yes", "arcade", "colonnade");
@@ -99,6 +111,30 @@ final class SceneDetails {
     return tag instanceof String value && !value.isBlank() ? value : null;
   }
 
+  /** Lanes' arrows longer than this are cut: no real road has as many lanes. */
+  private static final int LANES_MAX_LENGTH = 120;
+
+  /**
+   * A road's lanes' arrows as mapped, {@code |}-separated from left to right (such as
+   * {@code left|through|through;right}), or null.
+   */
+  static String lanes(Object tag) {
+    String value = text(tag);
+    return value == null || value.strip().length() > LANES_MAX_LENGTH ? null : value.strip();
+  }
+
+  /** Whether a road is lit: {@code no} for no or a disused light, else {@code yes} for any time it is. */
+  static String lit(Object tag) {
+    String value = text(tag);
+    if (value == null) {
+      return null;
+    }
+    return switch (value.strip()) {
+      case "no", "disused" -> "no";
+      default -> "yes";
+    };
+  }
+
   /** The sixteen compass points, in order from north clockwise, 22.5 degrees apart. */
   private static final java.util.List<String> COMPASS_POINTS = java.util.List.of(
     "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
@@ -135,6 +171,65 @@ final class SceneDetails {
     return "building_passage".equals(feature.getString("tunnel")) || (covered != null && COVERED.contains(covered));
   }
 
+  /** Whether an element is mapped as a lighthouse by a tag other than its building value. */
+  static boolean isLighthouse(SourceFeature feature) {
+    return "lighthouse".equals(feature.getString("man_made")) || "lighthouse".equals(feature.getString("tower:type"));
+  }
+
+  /**
+   * What tells a lighthouse and how it is painted, at zoom 14: {@code lighthouse} = 1,
+   * {@code mark_colour} (the seamark's colours as mapped, lower case, a list joined by
+   * {@code ;}) and {@code mark_pattern} (how they are laid, one of the scheme's values only).
+   */
+  static void lighthouseMarks(SourceFeature feature, FeatureCollector.Feature lighthouse) {
+    String colour = text(feature.getString("seamark:landmark:colour"));
+    lighthouse
+      .setAttrWithMinzoom("lighthouse", 1, 14)
+      .setAttrWithMinzoom("mark_colour", colour != null ? colour.trim().toLowerCase(Locale.ROOT) : null, 14)
+      .setAttrWithMinzoom("mark_pattern",
+        oneOf(feature.getString("seamark:landmark:colour_pattern"), MARK_PATTERNS), 14);
+  }
+
+  /**
+   * A lighthouse mapped without a building ({@code man_made=lighthouse} and neither
+   * {@code building} nor {@code building:part}), into the {@code building} layer at zoom 14: a
+   * node as a point, since two thirds of a coast's lighthouses are nodes alone (the lights on
+   * mole heads), and an area as a polygon with the heights as drawn that a building gets. Both
+   * with {@code height} in meters (else {@code building:height}, else the seamark's),
+   * {@code colour} ({@code building:colour}, else {@code colour}) and the marks. Returns whether
+   * the element was one.
+   */
+  private static boolean lighthouse(SourceFeature feature, FeatureCollector features) {
+    if (!"lighthouse".equals(feature.getString("man_made"))
+      || feature.hasTag("building") || feature.hasTag("building:part")) {
+      return false;
+    }
+    FeatureCollector.Feature lighthouse;
+    Double height = coalesce(meters(feature.getString("height")), meters(feature.getString("building:height")),
+      meters(feature.getString("seamark:landmark:height")));
+    if (feature.isPoint()) {
+      lighthouse = features.point(OpenMapTilesSchema.Building.LAYER_NAME);
+    } else if (feature.canBePolygon()) {
+      int renderHeight = Building.renderHeight(height, plainNumber(feature.getString("building:levels")));
+      int renderMinHeight = Building.renderMinHeight(coalesce(meters(feature.getString("min_height")),
+        meters(feature.getString("building:min_height"))), null);
+      lighthouse = features.polygon(OpenMapTilesSchema.Building.LAYER_NAME)
+        .setAttr(OpenMapTilesSchema.Building.Fields.RENDER_HEIGHT, renderHeight)
+        .setAttr(OpenMapTilesSchema.Building.Fields.RENDER_MIN_HEIGHT, renderMinHeight)
+        .setSortKey(renderHeight);
+    } else {
+      return false;
+    }
+    String colour = coalesce(text(feature.getString("building:colour")), text(feature.getString("colour")));
+    lighthouse
+      .setBufferPixels(OpenMapTilesSchema.Building.BUFFER_SIZE)
+      .setMinZoom(14)
+      .setAttr("height", height)
+      .setAttr(OpenMapTilesSchema.Building.Fields.COLOUR, colour != null ? colour.toLowerCase(Locale.ROOT) : null);
+    lighthouseMarks(feature, lighthouse);
+    return true;
+  }
+
   /**
    * The road points and trees, from every OSM element: a node tagged as traffic signals or a
    * crossing becomes a point of {@code road_point} with its {@code kind} (and a crossing's
@@ -144,6 +239,9 @@ final class SceneDetails {
    * {@code height} and {@code crown} (the crown's diameter) in meters. Zoom 14 only.
    */
   static void process(SourceFeature feature, FeatureCollector features) {
+    if (lighthouse(feature, features)) {
+      return;
+    }
     String natural = feature.getString("natural");
     if ("tree".equals(natural) && feature.isPoint()) {
       tree(feature, features.point(TREE_LAYER));

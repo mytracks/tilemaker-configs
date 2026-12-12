@@ -46,13 +46,17 @@ import com.onthegomap.planetiler.FeatureCollector;
 import com.onthegomap.planetiler.ForwardingProfile;
 import com.onthegomap.planetiler.VectorTile;
 import com.onthegomap.planetiler.collection.Hppc;
+import com.onthegomap.planetiler.geo.GeometryException;
 import com.onthegomap.planetiler.config.PlanetilerConfig;
 import com.onthegomap.planetiler.expression.MultiExpression;
+import com.onthegomap.planetiler.reader.SourceFeature;
 import com.onthegomap.planetiler.stats.Stats;
 import com.onthegomap.planetiler.util.Parse;
 import com.onthegomap.planetiler.util.Translations;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.openmaptiles.OpenMapTilesProfile;
 import org.openmaptiles.generated.OpenMapTilesSchema;
 import org.openmaptiles.generated.Tables;
 import org.openmaptiles.util.OmtLanguageUtils;
@@ -68,6 +72,7 @@ public class Poi implements
   OpenMapTilesSchema.Poi,
   Tables.OsmPoiPoint.Handler,
   Tables.OsmPoiPolygon.Handler,
+  OpenMapTilesProfile.OsmAllProcessor,
   ForwardingProfile.FeaturePostProcessor {
 
   /*
@@ -136,6 +141,57 @@ public class Poi implements
     setupPoiFeature(element, features.centroidIfConvex(LAYER_NAME));
   }
 
+  /**
+   * Fountains and memorials, at zoom 14, which the schema's import tables do not read: myTracks Neo
+   * builds them as small structures in its 3D world (change {@code build-small-structures}), named
+   * or not. A fountain is of class {@code fountain} with its {@code fountain} type; a memorial of
+   * class {@code memorial} with its {@code memorial} type, unless it is an artwork too, which the
+   * tables read already. Neither class is one a map style shows yet, so that the map stays as it
+   * is. Memorials too small to see from the street are left out: stumbling stones and plaques,
+   * hundreds in a city, mostly named after a person, would fill a place search.
+   */
+  @Override
+  public void processAllOsm(SourceFeature feature, FeatureCollector features) {
+    String clazz;
+    String subclass;
+    String typeKey;
+    if ("fountain".equals(feature.getString("amenity"))) {
+      clazz = "fountain";
+      subclass = "fountain";
+      typeKey = "fountain";
+    } else if ("memorial".equals(feature.getString("historic")) && !feature.hasTag("tourism", "artwork")
+      && !SMALL_MEMORIALS.contains(feature.getString("memorial"))) {
+      clazz = "memorial";
+      subclass = "memorial";
+      typeKey = "memorial";
+    } else {
+      return;
+    }
+    FeatureCollector.Feature output;
+    if (feature.isPoint()) {
+      output = features.point(LAYER_NAME);
+    } else if (feature.canBePolygon()) {
+      output = features.centroidIfConvex(LAYER_NAME);
+    } else {
+      return;
+    }
+    String name = nullIfEmpty(feature.getString("name"));
+    Long layer = Parse.parseLongOrNull(feature.getTag("layer"));
+    output.setBufferPixels(BUFFER_SIZE)
+      .setAttr(Fields.CLASS, clazz)
+      .setAttr(Fields.SUBCLASS, subclass)
+      .setAttr(Fields.LAYER, layer == null || layer == 0 ? null : layer)
+      .setAttr(Fields.LEVEL, Parse.parseLongOrNull(feature.getTag("level")))
+      .setAttr("access", feature.getTag("access"))
+      .putAttrs(OmtLanguageUtils.getNames(feature.tags(), translations))
+      .setPointLabelGridPixelSize(14, 64)
+      .setSortKey(poiClassRank(clazz) + (name == null ? 2000 : 0))
+      .setMinZoom(DETAIL_ZOOM)
+      .setAttrWithMinzoom(typeKey, detail(feature.getTag(typeKey)), DETAIL_ZOOM);
+    putDetails(feature, output);
+    putSize(feature, output);
+  }
+
   private <T extends Tables.WithSubclass & Tables.WithStation & Tables.WithFunicular & Tables.WithSport & Tables.WithInformation & Tables.WithReligion & Tables.WithMappingKey & Tables.WithName & Tables.WithIndoor & Tables.WithLayer & Tables.WithSource & Tables.WithOperator & Tables.WithNetwork> void setupPoiFeature(
     T element, FeatureCollector.Feature output) {
     String rawSubclass = element.subclass();
@@ -178,6 +234,47 @@ public class Poi implements
       .setSortKey(rankOrder)
       .setMinZoom(minzoom(element.subclass(), element.mappingKey()));
     putDetails(element.source(), output);
+    // What myTracks Neo's small structures need (change build-small-structures): whether an
+    // artwork is a statue, a bust, a sculpture or a mural; whether a stop has a shelter; and the
+    // size of a monument or an artwork mapped as an area, which its centroid alone loses.
+    var source = element.source();
+    if ("artwork".equals(rawSubclass)) {
+      output.setAttrWithMinzoom("artwork_type", detail(source.getTag("artwork_type")), DETAIL_ZOOM);
+    }
+    if ("bus_stop".equals(rawSubclass) || "tram_stop".equals(rawSubclass)) {
+      output.setAttrWithMinzoom("shelter", SceneDetails.oneOf(source.getTag("shelter"), YES_NO), DETAIL_ZOOM);
+    }
+    if ("artwork".equals(rawSubclass) || "monument".equals(rawSubclass)) {
+      putSize(source, output);
+    }
+  }
+
+  private static final Set<String> YES_NO = Set.of("yes", "no");
+  /** Memorials too small to see from the street. */
+  private static final Set<String> SMALL_MEMORIALS = Set.of("stolperstein", "plaque", "blue_plaque", "stolpersteine");
+  /** The earth's circumference at the equator, in meters: a world coordinate's unit. */
+  private static final double CIRCUMFERENCE = 40_075_016.686;
+
+  /**
+   * A structure's {@code width}, the side of a square of its area to the meter, when it is mapped as
+   * an area, and its {@code height} as mapped, in meters.
+   */
+  private static void putSize(SourceFeature source, FeatureCollector.Feature output) {
+    if (!source.isPoint() && source.canBePolygon()) {
+      try {
+        double latitude = source.latLonGeometry().getCentroid().getY();
+        double meters = Math.sqrt(source.area()) * CIRCUMFERENCE * Math.cos(Math.toRadians(latitude));
+        if (meters >= 1) {
+          output.setAttrWithMinzoom("width", Math.round(meters), DETAIL_ZOOM);
+        }
+      } catch (GeometryException e) {
+        // A broken outline: no width, the structure takes its kind's.
+      }
+    }
+    Double height = SceneDetails.meters(source.getTag("height"));
+    if (height != null && height > 0) {
+      output.setAttrWithMinzoom("height", height, DETAIL_ZOOM);
+    }
   }
 
   /** The tags the myTracks app shows on a place's card, offline (change {@code add-poi-attributes}). */
