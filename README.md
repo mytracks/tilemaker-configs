@@ -104,6 +104,12 @@ which these layers replace:
   point of a pitch carries the sport as its `subclass`, but no surface, and not every area has a
   point inside it. In the north of Munich (11.45–11.65° E, 48.08–48.20° N) 97 % of 1,902 pitch
   areas at zoom 14 carry a sport and 70 % a surface.
+* **Car parks at zoom 14:** the areas of `amenity=parking` (closed ways and multipolygons) in the
+  `landuse` layer as class `parking`, with `parking` as mapped (`surface`, `multi-storey`,
+  `underground`, `rooftop`, `street_side` …), so that myTracks Neo can draw a car park on the
+  surface with its bays and parked cars and leave out those under the ground or on a roof. The
+  schema's landuse table does not read car parks, and the `poi` layer keeps only their point. No
+  map style draws the class, so the 2D map does not change.
 * **`road_point` at zoom 14:** traffic signals (`kind` = `signals`) and crossings (`kind` =
   `crossing`, with the node's `crossing`), the nodes osmDrive draws as traffic lights and zebra
   stripes; and crossings of a railway, by a road (`kind` = `level_crossing`, from
