@@ -98,6 +98,17 @@ which these layers replace:
   track can get masts and an overhead wire; and `monorail` as mapped (`hanging` for the Wuppertal
   Schwebebahn, the Düsseldorf SkyTrain and the Dortmund H-Bahn, `rubber_tyres` for Frankfurt's
   SkyLine …), so that a suspended railway's cars can hang under its girder.
+* **Bridges at zoom 14** (myTracks Neo's `hang-bridges-on-their-cables`): an outline (class
+  `bridge`) and the roads, paths and railways on a bridge carry, each only where mapped,
+  `bridge_structure` (`suspension`, `cable-stayed`, `arch`, `truss`, `humpback` or `beam`, from
+  `bridge:structure`, else from `bridge`, where older mapping has it; of several values the first
+  known one, `beam` only where no other is), `bridge_kind` (`covered`, `viaduct` or `aqueduct`, from
+  `bridge`; not from `covered=yes`, which the lower of two decks carries too) and `bridge_material`
+  (`stone`, `brick`, `concrete`, `metal` or `wood`, from an outline's `material`, else from
+  `bridge:material`; sandstone counts as stone, steel as metal and so on). An outline of a bridge
+  mapped without the one or the other carries nothing for it, even where its road does.
+  With `bridge_point` below the roads, buildings and trees of Munich (90 tiles at zoom 14) grow by
+  0.05 %; of the 1,594 outlines and ways of bridges there 331 carry a structure.
 * **Sports grounds at zoom 14:** `sport` and `surface` as mapped on the `landuse` areas of class
   `pitch` and `track`, so that a pitch can get its sport's lines and goals and its surface's colour
   (`soccer` on `grass`, `tennis` on `clay`, an `athletics` track on `tartan`). The `poi` layer's
@@ -117,11 +128,18 @@ which these layers replace:
   `barrier` (`crossing:barrier`: `no`, `half`, `double_half`, `full` …) and `light`
   (`crossing:light`). In greater Munich (11.30–11.80° E, 47.95–48.30° N) there are 346 and 189 of
   them, and `electrified` is set on 95 % of 1,270 railway lines at zoom 14.
+* **`bridge_point` at zoom 14:** the mapped supports of bridges (`bridge:support`; an area or a line
+  as its center), with `kind` = `pylon` or `pier` (pillars and the piers of swing and lift bridges
+  among them) and `height` in meters; and the room ships have under a bridge, with `kind` =
+  `clearance` and `clearance` in meters above the water (`seamark:bridge:clearance_height`, else
+  `seamark:bridge:clearance_height_closed` of a movable bridge), mostly a node on the waterway under
+  the bridge: 51 m under the Köhlbrandbrücke, 55 m under the Øresund bridge. It counts from the water
+  level of the ships' maps, which on a river is a high one.
 * **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
   (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
 
-The two layers come from the transportation layer, which receives every OSM element for them
+These three layers come from the transportation layer, which receives every OSM element for them
 (`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. The lighthouses
 without a building come the same way, so they need the transportation layer in the build. Measured on the
 centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after
