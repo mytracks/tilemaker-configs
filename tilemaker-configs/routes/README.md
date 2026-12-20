@@ -17,7 +17,7 @@ Or using the provided container image:
 docker run --rm -v /data/sources:/data/sources -v config:/config -w /config mytracks/tilemaker sh -c "osmfilter /data/sources/planet.o5m --parameter-file=filter | osmconvert - -o=/data/sources/planet-routes.osm.pbf"
 ```
 
-It extracts all objects that contain at least one of the following route types: bicycle, hiking, foot, mtb, tram, subway, bus
+It extracts all objects that contain at least one of the following route types: bicycle, hiking, foot, mtb, tram, subway, bus, light_rail, and of the trains (`route=train`) those with `service=commuter` or a `ref` beginning with `S`
 
 ## Which relations become routes
 
@@ -32,6 +32,14 @@ It extracts all objects that contain at least one of the following route types: 
   same rule and give `hiking_route` / `mtb_route` = `yes` and `hiking_route_level` /
   `mtb_route_level`. They get none of the attributes per `ref` and none of the aggregated ones
   (`<kind>_name`, `<kind>_ref` ...), which only the legacy app reads for the kinds it knows.
+* **Suburban trains** (S-Bahn) are `route=train` with `service=commuter`, and `route=train` or
+  `route=light_rail` whose `ref` is an S with a number (`S1`, `S 3`): OpenStreetMap has the S-Bahn of
+  Frankfurt and Munich as trains, but that of Berlin and Hamburg as light rail. They give
+  `suburban_route=yes`. Other trains, regional and long-distance ones, are left out, also one
+  with `service=commuter` whose `ref` is that of a regional train (`RE59`, `RB 16`).
+* **Light rail** (Stadtbahn) is every other `route=light_rail`, and gives `light_rail_route=yes`.
+  Suburban trains and light rail need a `ref`, and get none of the attributes that only the legacy
+  app reads, like hiking and MTB routes.
 * **All other routes** need a `ref`.
 
 ## Which nodes become points
@@ -53,7 +61,7 @@ crossing (`railway=level_crossing`).
 
 ## Which routes a way belongs to
 
-For `bicycle`, `hiking`, `mtb`, `bus`, `tram` and `subway`, a way has an attribute `<kind>_lines`,
+For `bicycle`, `hiking`, `mtb`, `bus`, `tram`, `subway`, `light_rail` and `suburban`, a way has an attribute `<kind>_lines`,
 which the myTracks app reads to show and select a single route. It holds one record per relation,
 by ascending id, with a line break before each record and one after the last. The fields of a
 record are separated by tabs:
