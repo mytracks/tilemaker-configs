@@ -21,9 +21,32 @@ network_levels = {
 }
 level_names = { "local", "regional", "national", "international" }
 
+-- An S-Bahn's ref: S1, "S 3", S18.
+function IsSuburbanRef(ref)
+	return string.find(ref, "^S ?%d")~=nil
+end
+
+-- The ref of a German regional train: RE59, "RB 16". Single ones have service=commuter as well.
+function IsRegionalRef(ref)
+	return string.find(ref, "^R[BE] ?%d")~=nil
+end
+
+-- The kind of a route relation, or nil for one that is no route of this set.
+--
 -- Route planning takes route=foot for a hiking route, so the map does too.
-function RouteKind(route)
+--
+-- The S-Bahn is route=train with service=commuter in Frankfurt and Munich, but route=light_rail, as
+-- Hanover's and Stuttgart's Stadtbahn, in Berlin and Hamburg, so that the ref decides there. All
+-- other trains, regional and long-distance ones, are no routes of this set; the filter lets some
+-- through, as relations of other kinds bring them along.
+function RouteKind(route, service, ref)
 	if route=="foot" then return "hiking" end
+	if route=="train" then
+		if IsSuburbanRef(ref) then return "suburban" end
+		if service=="commuter" and not IsRegionalRef(ref) then return "suburban" end
+		return nil
+	end
+	if route=="light_rail" and IsSuburbanRef(ref) then return "suburban" end
 	return route
 end
 
@@ -36,13 +59,14 @@ function IsRouteWithoutLevel(kind, network)
 end
 
 -- The legacy app reads the attributes per ref and the aggregated ones of the kinds it knew. It
--- knows no hiking and MTB routes, so these do without them, which keeps the tiles smaller.
-kinds_without_legacy_attributes = { hiking = true, mtb = true }
+-- knows no hiking and MTB routes and no suburban trains and light rail, so these do without them,
+-- which keeps the tiles smaller.
+kinds_without_legacy_attributes = { hiking = true, mtb = true, suburban = true, light_rail = true }
 
 -- The kinds that the myTracks app can select on the map; those of public transport are grouped to
 -- lines.
-selectable_kinds = { bicycle = true, hiking = true, mtb = true, bus = true, tram = true, subway = true }
-public_transport_kinds = { bus = true, tram = true, subway = true }
+selectable_kinds = { bicycle = true, hiking = true, mtb = true, bus = true, tram = true, subway = true, light_rail = true, suburban = true }
+public_transport_kinds = { bus = true, tram = true, subway = true, light_rail = true, suburban = true }
 
 -- A value inside a record must not contain the separators of fields and records.
 function RecordField(value)
@@ -172,12 +196,13 @@ function way_function(way)
 			if not rel then break end
 
 			-- read the type of route, such as 'bicycle'
-			local route = RouteKind(way:FindInRelation("route"))
+			local ref = way:FindInRelation("ref")
+			local route = RouteKind(way:FindInRelation("route"), way:FindInRelation("service"), ref)
 			local network = way:FindInRelation("network")
 
 			-- relation_scan_function accepts no such route without a level, but a relation
 			-- accepted for another route type may still carry one of these kinds in theory
-			if route~="" and not IsRouteWithoutLevel(route, network) then
+			if route~=nil and route~="" and not IsRouteWithoutLevel(route, network) then
 				way:Attribute(route.."_route", "yes")
 
 				if leveled_kinds[route] then
@@ -186,8 +211,6 @@ function way_function(way)
 						levels[route] = level
 					end
 				end
-
-				local ref = way:FindInRelation("ref")
 
 				if selectable_kinds[route] then
 					records[route] = records[route] or {}
@@ -256,9 +279,11 @@ end
 
 function relation_scan_function(relation)
 	if relation:Find("type")=="route" then
-		local route = RouteKind(relation:Find("route"))
+		local route = RouteKind(relation:Find("route"), relation:Find("service"), relation:Find("ref"))
 
-		if leveled_kinds[route] then
+		if route==nil then
+			return
+		elseif leveled_kinds[route] then
 			-- accept cycle, hiking and MTB routes with a network level, with or without a ref, as
 			-- the openmaptiles build does for route planning
 			if not IsRouteWithoutLevel(route, relation:Find("network")) then

@@ -12,6 +12,12 @@ or
 route=foot
 or
 route=mtb
+or
+route=light_rail
+or
+( route=train and service=commuter )
+or
+( route=train and ref=S* )
 
 --drop-author
 
