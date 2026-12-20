@@ -343,7 +343,7 @@ public class Transportation implements
     return all.isEmpty() ? null : all.get(0);
   }
 
-  /** The layers road_point and tree for osmDrive's scene, at zoom 14 (see SceneDetails). */
+  /** The layers road_point, tree and bridge_point of the 3D scene, at zoom 14 (see SceneDetails). */
   @Override
   public void processAllOsm(SourceFeature feature, FeatureCollector features) {
     SceneDetails.process(feature, features);
@@ -435,6 +435,11 @@ public class Transportation implements
         .setPixelToleranceAtMaxZoom(0)
         .setSortKey(element.zOrder())
         .setMinZoom(minzoom);
+
+      // z14 only: how the bridge the way runs on is built, for the 3D world's bridges
+      if (element.isBridge()) {
+        SceneDetails.bridgeDetails(element.source(), feature, false);
+      }
 
       // z14 only: the marked hiking, cycle and mountain bike routes the way belongs to, each as the
       // highest network level among its relations of that kind, so that the myTracks app can
@@ -530,7 +535,7 @@ public class Transportation implements
       } else {
         minzoom = 14;
       }
-      features.line(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
+      FeatureCollector.Feature feature = features.line(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
         .setAttr(Fields.CLASS, clazz)
         .setAttr(Fields.SUBCLASS, railway)
         .setAttr(Fields.SERVICE, service(service))
@@ -547,6 +552,9 @@ public class Transportation implements
         .setSortKey(element.zOrder())
         .setMinPixelSize(0) // merge during post-processing, then limit by size
         .setMinZoom(minzoom);
+      if (element.isBridge()) {
+        SceneDetails.bridgeDetails(element.source(), feature, false);
+      }
     }
   }
 
@@ -592,13 +600,16 @@ public class Transportation implements
       (!element.source().canBeLine() && element.layer() >= 0)) {
       String highwayClass = highwayClass(element.highway(), element.publicTransport(), null, element.manMade());
       if (highwayClass != null) {
-        features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
+        FeatureCollector.Feature feature = features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
           .setAttr(Fields.CLASS, highwayClass)
           .setAttr(Fields.SUBCLASS, highwaySubclass(highwayClass, element.publicTransport(), element.highway()))
           .setAttr(Fields.BRUNNEL, brunnel("bridge".equals(manMade), false, false))
           .setAttr(Fields.LAYER, nullIfLong(element.layer(), 0))
           .setSortKey(element.zOrder())
           .setMinZoom(13);
+        if ("bridge".equals(manMade)) {
+          SceneDetails.bridgeDetails(element.source(), feature, true);
+        }
       }
     }
   }

@@ -21,6 +21,9 @@ import org.openmaptiles.generated.OpenMapTilesSchema;
  * And what myTracks Neo needs to draw lighthouses: the marks every lighthouse of the
  * {@code building} layer carries, and the lighthouses mapped without a building, which the
  * building layer's own mapping does not see.
+ * <p>
+ * And what it needs of bridges: how they are built, which the transportation layer's bridges carry,
+ * and the layer {@code bridge_point} of their supports and their clearance over the water.
  */
 final class SceneDetails {
 
@@ -28,6 +31,7 @@ final class SceneDetails {
 
   static final String ROAD_POINT_LAYER = "road_point";
   static final String TREE_LAYER = "tree";
+  static final String BRIDGE_POINT_LAYER = "bridge_point";
   private static final int BUFFER_SIZE = 4;
 
   /** The road points osmDrive draws: zebra stripes at crossings, traffic lights at signals. */
@@ -55,6 +59,48 @@ final class SceneDetails {
 
   /** A building passage or a roofed way: buildings open for it, it is no tunnel. */
   private static final Set<String> COVERED = Set.of("yes", "arcade", "colonnade");
+
+  /**
+   * The structures of bridges written, by the values of {@code bridge:structure} and of the older
+   * {@code bridge}; {@code beam} is apart, see {@link #bridgeStructure}.
+   */
+  private static final Map<String, String> BRIDGE_STRUCTURES = Map.of(
+    "suspension", "suspension",
+    "suspension_bridge", "suspension",
+    "cable-stayed", "cable-stayed",
+    "arch", "arch",
+    "truss", "truss",
+    "humpback", "humpback"
+  );
+
+  private static final Set<String> BRIDGE_KINDS = Set.of("covered", "viaduct", "aqueduct");
+
+  /** What bridges are made of, as few values as a drawing tells apart. */
+  private static final Map<String, String> BRIDGE_MATERIALS = Map.ofEntries(
+    Map.entry("stone", "stone"),
+    Map.entry("sandstone", "stone"),
+    Map.entry("limestone", "stone"),
+    Map.entry("granite", "stone"),
+    Map.entry("marble", "stone"),
+    Map.entry("brick", "brick"),
+    Map.entry("concrete", "concrete"),
+    Map.entry("reinforced_concrete", "concrete"),
+    Map.entry("metal", "metal"),
+    Map.entry("steel", "metal"),
+    Map.entry("iron", "metal"),
+    Map.entry("cast_iron", "metal"),
+    Map.entry("wrought_iron", "metal"),
+    Map.entry("wood", "wood")
+  );
+
+  /** The supports of bridges written; abutments are the banks, and {@code yes} says nothing. */
+  private static final Map<String, String> BRIDGE_SUPPORTS = Map.of(
+    "pylon", "pylon",
+    "pier", "pier",
+    "pillar", "pier",
+    "lift_pier", "pier",
+    "pivot_pier", "pier"
+  );
 
   private static final Pattern NUMBER_AND_UNIT = Pattern.compile("^\\s*(\\d+[.,]?\\d*)\\s*(.*?)\\s*$");
   private static final Pattern FEET = Pattern.compile("^\\s*(\\d+\\.?\\d*)\\s*'");
@@ -165,6 +211,78 @@ final class SceneDetails {
     return tag instanceof String value && values.contains(value) ? value : null;
   }
 
+  /** The first of a tag's values, separated by {@code ;}, that the map knows, as the map has it, or null. */
+  private static String firstKnown(Object tag, Map<String, String> known) {
+    if (!(tag instanceof String value)) {
+      return null;
+    }
+    for (String part : value.split(";")) {
+      String found = known.get(part.trim().toLowerCase(Locale.ROOT));
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * How a bridge is built: {@code suspension}, {@code cable-stayed}, {@code arch}, {@code truss},
+   * {@code humpback} or {@code beam}, from {@code bridge:structure}, else from {@code bridge},
+   * where older mapping has it (the Brooklyn Bridge); null where neither says it. Of several values
+   * the first; {@code beam} only where no other is, since a {@code beam;arch} shows its arch.
+   */
+  static String bridgeStructure(SourceFeature feature) {
+    String structure = feature.getString("bridge:structure");
+    String known = coalesce(firstKnown(structure, BRIDGE_STRUCTURES),
+      firstKnown(structure, Map.of("beam", "beam")));
+    return known != null ? known : firstKnown(feature.getString("bridge"), BRIDGE_STRUCTURES);
+  }
+
+  /**
+   * What the transportation layer's bridges carry at zoom 14, an outline ({@code man_made=bridge})
+   * and the ways on one: {@code bridge_structure}, {@code bridge_kind} ({@code covered},
+   * {@code viaduct} or {@code aqueduct}; not from {@code covered=yes}, which the lower of two decks
+   * carries too) and {@code bridge_material}. A way's own {@code material} is not read: it may be
+   * its surface's.
+   */
+  static void bridgeDetails(SourceFeature feature, FeatureCollector.Feature bridge, boolean isOutline) {
+    bridge
+      .setAttrWithMinzoom("bridge_structure", bridgeStructure(feature), 14)
+      .setAttrWithMinzoom("bridge_kind", oneOf(feature.getString("bridge"), BRIDGE_KINDS), 14)
+      .setAttrWithMinzoom("bridge_material", coalesce(
+        isOutline ? firstKnown(feature.getString("material"), BRIDGE_MATERIALS) : null,
+        firstKnown(feature.getString("bridge:material"), BRIDGE_MATERIALS)), 14);
+  }
+
+  /**
+   * The points of bridges, zoom 14 only, into {@code bridge_point}: a support
+   * ({@code bridge:support}), an area's or line's as its center, with the {@code kind}
+   * {@code pylon} or {@code pier} and its {@code height}; and the room ships have under a bridge,
+   * of the {@code kind} {@code clearance}, with the {@code clearance} in meters above the water, a
+   * movable bridge's while it is closed.
+   */
+  private static void bridgePoints(SourceFeature feature, FeatureCollector features) {
+    String support = firstKnown(feature.getString("bridge:support"), BRIDGE_SUPPORTS);
+    if (support != null) {
+      bridgePoint(feature, features)
+        .setAttr("kind", support)
+        .setAttr("height", meters(feature.getString("height")));
+    }
+    Double clearance = coalesce(meters(feature.getString("seamark:bridge:clearance_height")),
+      meters(feature.getString("seamark:bridge:clearance_height_closed")));
+    if (clearance != null && clearance > 0) {
+      bridgePoint(feature, features)
+        .setAttr("kind", "clearance")
+        .setAttr("clearance", clearance);
+    }
+  }
+
+  private static FeatureCollector.Feature bridgePoint(SourceFeature feature, FeatureCollector features) {
+    return (feature.isPoint() ? features.point(BRIDGE_POINT_LAYER) : features.centroid(BRIDGE_POINT_LAYER))
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(14);
+  }
+
   /** Whether a highway is a building passage or covered, which OpenMapTiles' brunnel calls a tunnel. */
   static boolean isPassage(SourceFeature feature) {
     String covered = feature.getString("covered");
@@ -236,9 +354,11 @@ final class SceneDetails {
    * {@code crossing}), a crossing of a railway one of kind {@code level_crossing} (a road's) or
    * {@code rail_crossing} (a path's) with its {@code barrier} and {@code light}; a tree ({@code natural=tree}) a point and a row of trees
    * ({@code natural=tree_row}) a line of {@code tree}, with {@code leaf_type}, {@code genus} and
-   * {@code height} and {@code crown} (the crown's diameter) in meters. Zoom 14 only.
+   * {@code height} and {@code crown} (the crown's diameter) in meters. Zoom 14 only. Before them
+   * the points of bridges, whose supports may be anything else as well.
    */
   static void process(SourceFeature feature, FeatureCollector features) {
+    bridgePoints(feature, features);
     if (lighthouse(feature, features)) {
       return;
     }
