@@ -246,7 +246,11 @@ public class Building implements
     if (renderHeight < 3660 && renderMinHeight < 3660) {
       // z13: the step of a building that stands out, none for an ordinary one and for the
       // outline of a building relation (see Z13_HEIGHT_STEPS); z14: the height itself.
-      Integer z13Height = hide3d != null ? null : z13Height(renderHeight, z13HeightsFrom);
+      // None either for a landmark that myTracks Neo draws from its own model there (see
+      // SceneDetails), round which a block of its height would stand.
+      String landmark = SceneDetails.landmark(source);
+      Integer z13Height = hide3d != null || SceneDetails.isModelledLandmark(landmark) ? null :
+        z13Height(renderHeight, z13HeightsFrom);
       var feature = features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
         .setMinZoom(13)
         .setMinPixelSize(2)
@@ -271,6 +275,7 @@ public class Building implements
       feature
         .setAttrWithMinzoom("kind", kindWritten, 14)
         .setAttrWithMinzoom("part", isPart ? 1 : null, 14)
+        .setAttrWithMinzoom("landmark", landmark, 14)
         .setAttrWithMinzoom("height", coalesce(SceneDetails.meters(source.getString("height")),
           SceneDetails.meters(source.getString("building:height")), markHeight), 14)
         .setAttrWithMinzoom("min_height", coalesce(SceneDetails.meters(source.getString("min_height")),

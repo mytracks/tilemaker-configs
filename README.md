@@ -121,6 +121,12 @@ which these layers replace:
   surface with its bays and parked cars and leave out those under the ground or on a roof. The
   schema's landuse table does not read car parks, and the `poi` layer keeps only their point. No
   map style draws the class, so the 2D map does not change.
+* **Solar parks from zoom 12 on** (myTracks Neo's `build-tall-landmarks`): the areas of solar plants
+  (`power=plant` with `plant:source=solar`) and of solar generators of 2,000 m² or more mapped by
+  themselves, in the `landuse` layer as class `solar`. Not those with a building tag, with
+  `location=roof` or `rooftop`, or over a car park (`amenity=parking`). Many generators on roofs do
+  not say so and are among them: whoever draws the areas leaves out those that lie on buildings. A
+  generator within a plant is written beside it. No map style draws the class.
 * **`road_point` at zoom 14:** traffic signals (`kind` = `signals`) and crossings (`kind` =
   `crossing`, with the node's `crossing`), the nodes osmDrive draws as traffic lights and zebra
   stripes; and crossings of a railway, by a road (`kind` = `level_crossing`, from
@@ -135,11 +141,29 @@ which these layers replace:
   `seamark:bridge:clearance_height_closed` of a movable bridge), mostly a node on the waterway under
   the bridge: 51 m under the Köhlbrandbrücke, 55 m under the Øresund bridge. It counts from the water
   level of the ships' maps, which on a river is a high one.
+* **`landmark_point` at zooms 13 and 14** (myTracks Neo's `build-tall-landmarks`): the structures seen
+  from far away, an area as its center. `kind` is `wind_turbine` (`power=generator` with
+  `generator:source=wind`), `chimney`, `cooling_tower` (also `tower:type=cooling`), `water_tower` or
+  `communications_tower` (also `man_made=tower` with `tower:type=communication`), from `man_made`,
+  else `building` or `building:part`. Each only where mapped: `height` (else `building:height`, else
+  `seamark:landmark:height`), `material` and `colour` (else `building:colour`, else
+  `seamark:landmark:colour`; a list joined by `;`), lower case; of a wind turbine `hub_height`,
+  `rotor_diameter`, `power` in kW, `model` and `axis` = `vertical`; of the others `width`
+  (`diameter`, else `width`, else an area's as the circle of its size). A turbine's `height` is meant
+  to be the blade's tip, but often is the hub's. At zoom 13 all wind turbines, and the others with a
+  mapped height of 40 m or more, with the same attributes as at zoom 14.
+  A building or part that is one of them carries `landmark` = its kind at zoom 14. A wind turbine, a
+  chimney or a cooling tower among them carries no height at zoom 13 (below), since myTracks Neo draws
+  it from the point there.
+  In the region of Detmold (extract of 2026-12-22) there are 1,163 wind turbines, at most 36 in a
+  tile, 102 chimneys, 4 cooling towers, 19 water towers, 262 communications towers and 122 solar
+  parks, as many as in the extract. Gzipped, zoom 12 grows by 0.1 %, zoom 13 by 0.3 % and zoom 14 by
+  0.1 % (transportation, building and landuse layers).
 * **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
   (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
 
-These three layers come from the transportation layer, which receives every OSM element for them
+These four layers come from the transportation layer, which receives every OSM element for them
 (`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. The lighthouses
 without a building come the same way, so they need the transportation layer in the build. Measured on the
 centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after

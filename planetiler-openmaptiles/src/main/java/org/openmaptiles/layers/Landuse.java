@@ -64,8 +64,8 @@ import org.openmaptiles.generated.Tables;
  * <a href="https://github.com/openmaptiles/openmaptiles/tree/master/layers/landuse">OpenMapTiles landuse sql files</a>.
  * <p>
  * Copied from Planetiler v0.7.0 and extended with a pitch's and a track's {@code sport} and
- * {@code surface} at zoom 14 for osmDrive, and with the areas of car parks at zoom 14 for myTracks
- * Neo's 3D world.
+ * {@code surface} at zoom 14 for osmDrive, and with the areas of car parks at zoom 14 and of solar
+ * parks from zoom 12 on for myTracks Neo's 3D world.
  */
 public class Landuse implements
   OpenMapTilesSchema.Landuse,
@@ -91,6 +91,12 @@ public class Landuse implements
 
   /** The class of a car park's area, which no map style draws. */
   private static final String CLASS_PARKING = "parking";
+
+  /** The class of a solar park's area, which no map style draws. */
+  private static final String CLASS_SOLAR = "solar";
+
+  /** Solar generators mapped by themselves count as a solar park from this size on, in square meters. */
+  private static final double SOLAR_PARK_AREA = 2_000;
 
   public Landuse(Translations translations, PlanetilerConfig config, Stats stats) {}
 
@@ -155,6 +161,13 @@ public class Landuse implements
    */
   @Override
   public void processAllOsm(SourceFeature feature, FeatureCollector features) {
+    if (isSolarPark(feature)) {
+      features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
+        .setAttr(Fields.CLASS, CLASS_SOLAR)
+        .setMinZoom(12)
+        .setMinPixelSizeOverrides(MIN_PIXEL_SIZE_THRESHOLDS);
+      return;
+    }
     if (!feature.hasTag("amenity", "parking") || feature.isPoint() || !feature.canBePolygon()) {
       return;
     }
@@ -163,6 +176,31 @@ public class Landuse implements
       .setAttr("parking", SceneDetails.text(feature.getString("parking")))
       .setMinZoom(14)
       .setMinPixelSizeOverrides(MIN_PIXEL_SIZE_THRESHOLDS);
+  }
+
+  /**
+   * Whether an area is a solar park, which myTracks Neo's 3D world fills with rows of modules
+   * (change {@code build-tall-landmarks}): a plant ({@code power=plant},
+   * {@code plant:source=solar}), or a large solar generator by itself. Not on a roof, as far as the
+   * tags tell: many generators on roofs do not say so, and the app leaves out those that lie on
+   * buildings. A generator within a plant is written beside it, which covers the same ground.
+   * Nor modules over a car park, which stays a car park.
+   */
+  private static boolean isSolarPark(SourceFeature feature) {
+    if (feature.isPoint() || !feature.canBePolygon()) {
+      return false;
+    }
+    boolean isPlant = feature.hasTag("power", "plant") && feature.hasTag("plant:source", "solar");
+    boolean isGenerator = feature.hasTag("power", "generator") && feature.hasTag("generator:source", "solar");
+    if (!isPlant && !isGenerator || feature.hasTag("building") || feature.hasTag("building:part") ||
+      feature.hasTag("location", "roof", "rooftop") || feature.hasTag("amenity", "parking")) {
+      return false;
+    }
+    if (isPlant) {
+      return true;
+    }
+    Double area = SceneDetails.squareMeters(feature);
+    return area != null && area >= SOLAR_PARK_AREA;
   }
 
   @Override
