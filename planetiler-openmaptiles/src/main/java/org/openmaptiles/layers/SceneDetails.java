@@ -28,7 +28,8 @@ import org.openmaptiles.generated.OpenMapTilesSchema;
  * and the layer {@code bridge_point} of their supports and their clearance over the water.
  * <p>
  * And the structures one sees from far away: the layer {@code landmark_point} of wind turbines,
- * chimneys, cooling towers, water towers and communications towers.
+ * chimneys, cooling towers, water towers, communications towers, masts and observation towers; and
+ * of the small ones of the countryside that are mapped without a building.
  */
 final class SceneDetails {
 
@@ -113,6 +114,8 @@ final class SceneDetails {
   private static final String COOLING_TOWER = "cooling_tower";
   private static final String WATER_TOWER = "water_tower";
   private static final String COMMUNICATIONS_TOWER = "communications_tower";
+  private static final String MAST = "mast";
+  private static final String OBSERVATION_TOWER = "observation_tower";
 
   /** The values of {@code man_made}, {@code building} and {@code building:part} that name a landmark. */
   private static final Set<String> LANDMARK_VALUES = Set.of(
@@ -124,6 +127,27 @@ final class SceneDetails {
    * one of them carries no height there (see {@link Building}), or a block stood round the model.
    */
   private static final Set<String> MODELLED_LANDMARKS = Set.of(WIND_TURBINE, CHIMNEY, COOLING_TOWER);
+
+  /** How a tower or mast is built, by the values of {@code tower:construction}. */
+  private static final Map<String, String> CONSTRUCTIONS = Map.of(
+    "lattice", "lattice",
+    "lattice_steel", "lattice",
+    "freestanding", "freestanding",
+    "guyed_lattice", "guyed_lattice",
+    "guyed_tube", "guyed_tube",
+    "monopole", "monopole",
+    "concrete", "concrete",
+    "concealed", "concealed"
+  );
+
+  /** The landmarks that carry how they are built. */
+  private static final Set<String> CONSTRUCTED = Set.of(COMMUNICATIONS_TOWER, MAST, OBSERVATION_TOWER);
+
+  /** What a storage tank holds that makes it a farm's open one. */
+  private static final Set<String> SLURRY = Set.of("slurry", "manure");
+
+  /** The structures of a farm by {@code man_made}, whether a building or not. */
+  private static final Set<String> FARM_STRUCTURES = Set.of("silo", "storage_tank", "bunker_silo");
 
   /** From this mapped height on, in meters, a landmark is written at zoom 13; a wind turbine always is. */
   private static final double LANDMARK_Z13_HEIGHT = 40;
@@ -319,9 +343,12 @@ final class SceneDetails {
   /**
    * What an element is as a landmark, a structure seen from far away: {@code wind_turbine}
    * ({@code power=generator} with {@code generator:source=wind}), {@code chimney},
-   * {@code cooling_tower} (also {@code tower:type=cooling}), {@code water_tower} or
+   * {@code cooling_tower} (also {@code tower:type=cooling}), {@code water_tower},
    * {@code communications_tower} (also {@code man_made=tower} with
-   * {@code tower:type=communication}, as many television towers are mapped); null for none.
+   * {@code tower:type=communication}, as many television towers are mapped), {@code mast} (only one
+   * for communication, see {@link #isCommunicationMast}) or {@code observation_tower}
+   * ({@code man_made=tower} with {@code tower:type=observation}, or a watchtower that is a
+   * viewpoint); null for none.
    */
   static String landmark(SourceFeature feature) {
     if (feature.hasTag("power", "generator") && feature.hasTag("generator:source", "wind")) {
@@ -333,9 +360,80 @@ final class SceneDetails {
     if (feature.hasTag("man_made", "tower") && feature.hasTag("tower:type", "communication")) {
       return COMMUNICATIONS_TOWER;
     }
+    if (feature.hasTag("man_made", "tower") && (feature.hasTag("tower:type", "observation") ||
+      feature.hasTag("tower:type", "watchtower") && feature.hasTag("tourism", "viewpoint"))) {
+      return OBSERVATION_TOWER;
+    }
+    if (isCommunicationMast(feature)) {
+      return MAST;
+    }
     return coalesce(oneOf(feature.getString("man_made"), LANDMARK_VALUES),
       oneOf(feature.getString("building"), LANDMARK_VALUES),
       oneOf(feature.getString("building:part"), LANDMARK_VALUES));
+  }
+
+  /**
+   * Whether an element is a mast for communication: by {@code tower:type}, else by what it sends
+   * ({@code communication:*=yes}) or a {@code telecom} tag. A mast that says nothing is left out, since
+   * a third of all masts are lamps, and others flagpoles.
+   */
+  private static boolean isCommunicationMast(SourceFeature feature) {
+    if (!feature.hasTag("man_made", "mast")) {
+      return false;
+    }
+    String type = text(feature.getString("tower:type"));
+    if (type != null) {
+      return "communication".equals(type);
+    }
+    return feature.hasTag("telecom") || feature.tags().entrySet().stream()
+      .anyMatch(tag -> tag.getKey().startsWith("communication:") && "yes".equals(tag.getValue()));
+  }
+
+  /**
+   * What a building that says only {@code yes} is by its other tags, for its {@code kind}:
+   * {@code shelter}, {@code silo}, {@code storage_tank}, {@code slurry_tank}, {@code bunker_silo},
+   * {@code substation} or {@code ruins}; null where they say nothing either.
+   */
+  static String kindByOtherTags(SourceFeature feature) {
+    if (feature.hasTag("amenity", "shelter")) {
+      return "shelter";
+    }
+    String farmStructure = farmStructure(feature);
+    if (farmStructure != null) {
+      return farmStructure;
+    }
+    if (feature.hasTag("power", "substation")) {
+      return "substation";
+    }
+    return feature.hasTag("ruins", "yes") || feature.hasTag("historic", "ruins") ? "ruins" : null;
+  }
+
+  /** A silo, a tank or a bunker silo; a tank for slurry or manure is a {@code slurry_tank}, or null. */
+  private static String farmStructure(SourceFeature feature) {
+    String kind = oneOf(feature.getString("man_made"), FARM_STRUCTURES);
+    return "storage_tank".equals(kind) && oneOf(feature.getString("content"), SLURRY) != null ? "slurry_tank" : kind;
+  }
+
+  /**
+   * The small structures of the countryside that are no building, which the {@code building} layer
+   * therefore lacks, into {@code landmark_point} at zoom 14: a {@code substation} at a street (one of
+   * a grid is a fenced ground, not a box), a {@code silo}, a {@code storage_tank}, a
+   * {@code slurry_tank} and a {@code hunting_stand}, with {@code height} and {@code width} as a
+   * landmark's. Not in the poi layer, for which the 2D map has icons.
+   */
+  private static String smallStructure(SourceFeature feature) {
+    if (feature.hasTag("building") || feature.hasTag("building:part")) {
+      return null;
+    }
+    if (feature.hasTag("amenity", "hunting_stand")) {
+      return "hunting_stand";
+    }
+    if (feature.hasTag("power", "substation") &&
+      (!feature.hasTag("substation") || feature.hasTag("substation", "minor_distribution"))) {
+      return "substation";
+    }
+    String farmStructure = farmStructure(feature);
+    return "bunker_silo".equals(farmStructure) ? null : farmStructure;
   }
 
   /** Whether myTracks Neo draws such a landmark from a model of its own. */
@@ -382,14 +480,17 @@ final class SceneDetails {
    * A landmark into {@code landmark_point}, an area as its center: its {@code kind}, its sizes in
    * meters ({@code height}, {@code hub_height}, {@code rotor_diameter} and {@code width}, an area's
    * that of the circle of its size), a turbine's {@code power} in kW, {@code model} and
-   * {@code axis}, and the {@code material} and {@code colour} as mapped. Zoom 14, and zoom 13 for
+   * {@code axis}, a tower's or mast's {@code construction}, and the {@code material} and
+   * {@code colour} as mapped. Zoom 14, and zoom 13 for
    * those seen from far: wind turbines, and others whose height is mapped and
    * {@link #LANDMARK_Z13_HEIGHT} or more. Both zooms carry the same, since the far model is to be
    * the near one. The app decides what is large and what a model's name says, so that trying other
-   * values needs no build of the planet.
+   * values needs no build of the planet. The small structures ({@link #smallStructure}) come the same
+   * way, at zoom 14 only.
    */
   private static void landmarkPoint(SourceFeature feature, FeatureCollector features) {
-    String kind = landmark(feature);
+    String landmark = landmark(feature);
+    String kind = landmark != null ? landmark : smallStructure(feature);
     if (kind == null || !(feature.isPoint() || feature.canBePolygon())) {
       return;
     }
@@ -407,7 +508,7 @@ final class SceneDetails {
       text(feature.getString("seamark:landmark:colour")));
     var point = (feature.isPoint() ? features.point(LANDMARK_POINT_LAYER) : features.centroid(LANDMARK_POINT_LAYER))
       .setBufferPixels(BUFFER_SIZE)
-      .setMinZoom(isTurbine || (height != null && height >= LANDMARK_Z13_HEIGHT) ? 13 : 14)
+      .setMinZoom(isTurbine || (landmark != null && height != null && height >= LANDMARK_Z13_HEIGHT) ? 13 : 14)
       .setAttr("kind", kind)
       .setAttr("height", height)
       .setAttr("material", material != null ? material.strip().toLowerCase(Locale.ROOT) : null)
@@ -420,7 +521,10 @@ final class SceneDetails {
         .setAttr("model", model != null && model.strip().length() <= MODEL_MAX_LENGTH ? model.strip() : null)
         .setAttr("axis", feature.hasTag("generator:type", "vertical_axis") ? "vertical" : null);
     } else {
-      point.setAttr("width", width);
+      point
+        .setAttr("width", width)
+        .setAttr("construction", CONSTRUCTED.contains(kind) ?
+          firstKnown(feature.getString("tower:construction"), CONSTRUCTIONS) : null);
     }
   }
 

@@ -64,8 +64,8 @@ import org.openmaptiles.generated.Tables;
  * <a href="https://github.com/openmaptiles/openmaptiles/tree/master/layers/landuse">OpenMapTiles landuse sql files</a>.
  * <p>
  * Copied from Planetiler v0.7.0 and extended with a pitch's and a track's {@code sport} and
- * {@code surface} at zoom 14 for osmDrive, and with the areas of car parks at zoom 14 and of solar
- * parks from zoom 12 on for myTracks Neo's 3D world.
+ * {@code surface} at zoom 14 for osmDrive, and with the areas of car parks and farmyards at zoom 14
+ * and of solar parks from zoom 12 on for myTracks Neo's 3D world.
  */
 public class Landuse implements
   OpenMapTilesSchema.Landuse,
@@ -91,6 +91,9 @@ public class Landuse implements
 
   /** The class of a car park's area, which no map style draws. */
   private static final String CLASS_PARKING = "parking";
+
+  /** The class of a farmyard's area, which no map style draws. */
+  private static final String CLASS_FARMYARD = "farmyard";
 
   /** The class of a solar park's area, which no map style draws. */
   private static final String CLASS_SOLAR = "solar";
@@ -158,6 +161,10 @@ public class Landuse implements
    * {@code underground}, {@code rooftop} …), by which the app leaves out the car parks that do not
    * lie on the ground. The poi layer keeps the car park's point, which carries no extent. No map
    * style draws the class, so the 2D map stays as it is.
+   * <p>
+   * And the areas of farmyards ({@code landuse=farmyard}), at zoom 14, which that table does not read
+   * either: by them myTracks Neo tells a barn from a house where the building says only {@code yes}
+   * (change {@code build-rural-buildings}).
    */
   @Override
   public void processAllOsm(SourceFeature feature, FeatureCollector features) {
@@ -165,6 +172,13 @@ public class Landuse implements
       features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
         .setAttr(Fields.CLASS, CLASS_SOLAR)
         .setMinZoom(12)
+        .setMinPixelSizeOverrides(MIN_PIXEL_SIZE_THRESHOLDS);
+      return;
+    }
+    if (feature.hasTag("landuse", "farmyard") && !feature.isPoint() && feature.canBePolygon()) {
+      features.polygon(LAYER_NAME).setBufferPixels(BUFFER_SIZE)
+        .setAttr(Fields.CLASS, CLASS_FARMYARD)
+        .setMinZoom(14)
         .setMinPixelSizeOverrides(MIN_PIXEL_SIZE_THRESHOLDS);
       return;
     }
