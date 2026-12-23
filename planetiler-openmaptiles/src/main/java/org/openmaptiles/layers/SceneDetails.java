@@ -3,6 +3,8 @@ package org.openmaptiles.layers;
 import static org.openmaptiles.util.Utils.coalesce;
 
 import com.onthegomap.planetiler.FeatureCollector;
+import com.onthegomap.planetiler.geo.GeoUtils;
+import com.onthegomap.planetiler.geo.GeometryException;
 import com.onthegomap.planetiler.reader.SourceFeature;
 import java.util.Locale;
 import java.util.Map;
@@ -24,6 +26,9 @@ import org.openmaptiles.generated.OpenMapTilesSchema;
  * <p>
  * And what it needs of bridges: how they are built, which the transportation layer's bridges carry,
  * and the layer {@code bridge_point} of their supports and their clearance over the water.
+ * <p>
+ * And the structures one sees from far away: the layer {@code landmark_point} of wind turbines,
+ * chimneys, cooling towers, water towers and communications towers.
  */
 final class SceneDetails {
 
@@ -32,6 +37,7 @@ final class SceneDetails {
   static final String ROAD_POINT_LAYER = "road_point";
   static final String TREE_LAYER = "tree";
   static final String BRIDGE_POINT_LAYER = "bridge_point";
+  static final String LANDMARK_POINT_LAYER = "landmark_point";
   private static final int BUFFER_SIZE = 4;
 
   /** The road points osmDrive draws: zebra stripes at crossings, traffic lights at signals. */
@@ -101,6 +107,33 @@ final class SceneDetails {
     "lift_pier", "pier",
     "pivot_pier", "pier"
   );
+
+  private static final String WIND_TURBINE = "wind_turbine";
+  private static final String CHIMNEY = "chimney";
+  private static final String COOLING_TOWER = "cooling_tower";
+  private static final String WATER_TOWER = "water_tower";
+  private static final String COMMUNICATIONS_TOWER = "communications_tower";
+
+  /** The values of {@code man_made}, {@code building} and {@code building:part} that name a landmark. */
+  private static final Set<String> LANDMARK_VALUES = Set.of(
+    CHIMNEY, COOLING_TOWER, WATER_TOWER, COMMUNICATIONS_TOWER
+  );
+
+  /**
+   * The landmarks myTracks Neo draws from a model of their own at zoom 13 too: a building that is
+   * one of them carries no height there (see {@link Building}), or a block stood round the model.
+   */
+  private static final Set<String> MODELLED_LANDMARKS = Set.of(WIND_TURBINE, CHIMNEY, COOLING_TOWER);
+
+  /** From this mapped height on, in meters, a landmark is written at zoom 13; a wind turbine always is. */
+  private static final double LANDMARK_Z13_HEIGHT = 40;
+
+  /** Models' names longer than this are remarks. */
+  private static final int MODEL_MAX_LENGTH = 40;
+
+  private static final Pattern POWER = Pattern.compile("^\\s*(\\d+(?:[.,]\\d+)?)\\s*([kmg]?)wp?\\s*$");
+
+  private static final double EARTH_CIRCUMFERENCE = 2 * Math.PI * 6_378_137;
 
   private static final Pattern NUMBER_AND_UNIT = Pattern.compile("^\\s*(\\d+[.,]?\\d*)\\s*(.*?)\\s*$");
   private static final Pattern FEET = Pattern.compile("^\\s*(\\d+\\.?\\d*)\\s*'");
@@ -283,6 +316,114 @@ final class SceneDetails {
       .setMinZoom(14);
   }
 
+  /**
+   * What an element is as a landmark, a structure seen from far away: {@code wind_turbine}
+   * ({@code power=generator} with {@code generator:source=wind}), {@code chimney},
+   * {@code cooling_tower} (also {@code tower:type=cooling}), {@code water_tower} or
+   * {@code communications_tower} (also {@code man_made=tower} with
+   * {@code tower:type=communication}, as many television towers are mapped); null for none.
+   */
+  static String landmark(SourceFeature feature) {
+    if (feature.hasTag("power", "generator") && feature.hasTag("generator:source", "wind")) {
+      return WIND_TURBINE;
+    }
+    if (feature.hasTag("tower:type", "cooling")) {
+      return COOLING_TOWER;
+    }
+    if (feature.hasTag("man_made", "tower") && feature.hasTag("tower:type", "communication")) {
+      return COMMUNICATIONS_TOWER;
+    }
+    return coalesce(oneOf(feature.getString("man_made"), LANDMARK_VALUES),
+      oneOf(feature.getString("building"), LANDMARK_VALUES),
+      oneOf(feature.getString("building:part"), LANDMARK_VALUES));
+  }
+
+  /** Whether myTracks Neo draws such a landmark from a model of its own. */
+  static boolean isModelledLandmark(String landmark) {
+    return landmark != null && MODELLED_LANDMARKS.contains(landmark);
+  }
+
+  /** A power in whole kilowatts, from W, kW, MW or GW, or null: {@code yes} says nothing. */
+  static Integer kilowatts(Object tag) {
+    if (!(tag instanceof String value)) {
+      return null;
+    }
+    Matcher matcher = POWER.matcher(value.toLowerCase(Locale.ROOT));
+    if (!matcher.matches()) {
+      return null;
+    }
+    double number = Double.parseDouble(matcher.group(1).replace(',', '.'));
+    double kilowatts = switch (matcher.group(2)) {
+      case "k" -> number;
+      case "m" -> number * 1_000;
+      case "g" -> number * 1_000_000;
+      default -> number / 1_000;
+    };
+    return kilowatts > 0 && kilowatts < 1_000_000 ? (int) Math.max(1, Math.round(kilowatts)) : null;
+  }
+
+  /** An area's size on the ground in square meters, or null for one that has none. */
+  static Double squareMeters(SourceFeature feature) {
+    if (feature.isPoint() || !feature.canBePolygon()) {
+      return null;
+    }
+    try {
+      double latitude = GeoUtils.getWorldLat(feature.worldGeometry().getCentroid().getY());
+      // The world's web mercator is a square of side 1, stretched by the latitude.
+      double side = EARTH_CIRCUMFERENCE * Math.cos(Math.toRadians(latitude));
+      double area = feature.area() * side * side;
+      return area > 0 ? area : null;
+    } catch (GeometryException e) {
+      return null;
+    }
+  }
+
+  /**
+   * A landmark into {@code landmark_point}, an area as its center: its {@code kind}, its sizes in
+   * meters ({@code height}, {@code hub_height}, {@code rotor_diameter} and {@code width}, an area's
+   * that of the circle of its size), a turbine's {@code power} in kW, {@code model} and
+   * {@code axis}, and the {@code material} and {@code colour} as mapped. Zoom 14, and zoom 13 for
+   * those seen from far: wind turbines, and others whose height is mapped and
+   * {@link #LANDMARK_Z13_HEIGHT} or more. Both zooms carry the same, since the far model is to be
+   * the near one. The app decides what is large and what a model's name says, so that trying other
+   * values needs no build of the planet.
+   */
+  private static void landmarkPoint(SourceFeature feature, FeatureCollector features) {
+    String kind = landmark(feature);
+    if (kind == null || !(feature.isPoint() || feature.canBePolygon())) {
+      return;
+    }
+    boolean isTurbine = WIND_TURBINE.equals(kind);
+    Double height = coalesce(meters(feature.getString("height")), meters(feature.getString("building:height")),
+      meters(feature.getString("seamark:landmark:height")));
+    Double width = coalesce(meters(feature.getString("diameter")), meters(feature.getString("width")));
+    Double area = width == null ? squareMeters(feature) : null;
+    if (area != null) {
+      width = Math.round(2 * Math.sqrt(area / Math.PI) * 10) / 10.0;
+    }
+    String model = text(feature.getString("model"));
+    String material = text(feature.getString("material"));
+    String colour = coalesce(text(feature.getString("colour")), text(feature.getString("building:colour")),
+      text(feature.getString("seamark:landmark:colour")));
+    var point = (feature.isPoint() ? features.point(LANDMARK_POINT_LAYER) : features.centroid(LANDMARK_POINT_LAYER))
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(isTurbine || (height != null && height >= LANDMARK_Z13_HEIGHT) ? 13 : 14)
+      .setAttr("kind", kind)
+      .setAttr("height", height)
+      .setAttr("material", material != null ? material.strip().toLowerCase(Locale.ROOT) : null)
+      .setAttr("colour", colour != null ? colour.strip().toLowerCase(Locale.ROOT) : null);
+    if (isTurbine) {
+      point
+        .setAttr("hub_height", meters(feature.getString("height:hub")))
+        .setAttr("rotor_diameter", meters(feature.getString("rotor:diameter")))
+        .setAttr("power", kilowatts(feature.getString("generator:output:electricity")))
+        .setAttr("model", model != null && model.strip().length() <= MODEL_MAX_LENGTH ? model.strip() : null)
+        .setAttr("axis", feature.hasTag("generator:type", "vertical_axis") ? "vertical" : null);
+    } else {
+      point.setAttr("width", width);
+    }
+  }
+
   /** Whether a highway is a building passage or covered, which OpenMapTiles' brunnel calls a tunnel. */
   static boolean isPassage(SourceFeature feature) {
     String covered = feature.getString("covered");
@@ -355,10 +496,11 @@ final class SceneDetails {
    * {@code rail_crossing} (a path's) with its {@code barrier} and {@code light}; a tree ({@code natural=tree}) a point and a row of trees
    * ({@code natural=tree_row}) a line of {@code tree}, with {@code leaf_type}, {@code genus} and
    * {@code height} and {@code crown} (the crown's diameter) in meters. Zoom 14 only. Before them
-   * the points of bridges, whose supports may be anything else as well.
+   * the points of bridges and the landmarks, which may be anything else as well.
    */
   static void process(SourceFeature feature, FeatureCollector features) {
     bridgePoints(feature, features);
+    landmarkPoint(feature, features);
     if (lighthouse(feature, features)) {
       return;
     }
