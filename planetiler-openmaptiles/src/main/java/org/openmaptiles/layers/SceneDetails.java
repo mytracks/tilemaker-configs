@@ -140,6 +140,14 @@ final class SceneDetails {
     "concealed", "concealed"
   );
 
+  /** The values of {@code tower:construction} that say what a tower is made of instead. */
+  private static final Map<String, String> CONSTRUCTION_MATERIALS = Map.of(
+    "wood", "wood",
+    "stone", "stone",
+    "brick", "brick",
+    "steel", "steel"
+  );
+
   /** The landmarks that carry how they are built. */
   private static final Set<String> CONSTRUCTED = Set.of(COMMUNICATIONS_TOWER, MAST, OBSERVATION_TOWER);
 
@@ -503,7 +511,8 @@ final class SceneDetails {
       width = Math.round(2 * Math.sqrt(area / Math.PI) * 10) / 10.0;
     }
     String model = text(feature.getString("model"));
-    String material = text(feature.getString("material"));
+    String material = coalesce(text(feature.getString("material")), text(feature.getString("building:material")),
+      firstKnown(feature.getString("tower:construction"), CONSTRUCTION_MATERIALS));
     String colour = coalesce(text(feature.getString("colour")), text(feature.getString("building:colour")),
       text(feature.getString("seamark:landmark:colour")));
     var point = (feature.isPoint() ? features.point(LANDMARK_POINT_LAYER) : features.centroid(LANDMARK_POINT_LAYER))

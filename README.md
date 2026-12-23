@@ -156,7 +156,8 @@ which these layers replace:
   (`man_made=mast` with `tower:type=communication`, or without a type and with `communication:*=yes`
   or `telecom`; not lamps, flagpoles and masts that say nothing) or `observation_tower`
   (`man_made=tower` with `tower:type=observation`, or a `watchtower` that is a `tourism=viewpoint`). Each only where mapped: `height` (else `building:height`, else
-  `seamark:landmark:height`), `material` and `colour` (else `building:colour`, else
+  `seamark:landmark:height`), `material` (else `building:material`, else a `tower:construction` of `wood`,
+  `stone`, `brick` or `steel`) and `colour` (else `building:colour`, else
   `seamark:landmark:colour`; a list joined by `;`), lower case; of a wind turbine `hub_height`,
   `rotor_diameter`, `power` in kW, `model` and `axis` = `vertical`; of the others `width`
   (`diameter`, else `width`, else an area's as the circle of its size); of a communications tower, a
