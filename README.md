@@ -76,7 +76,11 @@ which these layers replace:
   `roof_material`. Each only where mapped. A terminal of an airport mapped without a value of its
   own (`aeroway=terminal` on a `building=yes` or a `building:part=yes`, or with no building tag)
   has the `kind` `terminal`, by which myTracks Neo tells it; a value of its own
-  (`transportation`) stays.
+  (`transportation`) stays. So has a building or part of value `yes` that is something by another tag
+  (myTracks Neo's `build-rural-buildings`): `shelter` (`amenity=shelter`), `silo`, `storage_tank` or
+  `bunker_silo` (`man_made`), `slurry_tank` (a `storage_tank` with `content` = `slurry` or `manure`),
+  `substation` (`power=substation`) or `ruins` (`ruins=yes`, `historic=ruins`), the first of these.
+  `wall` = 0 marks a building without walls (`wall=no`), as the French cadastre's light constructions.
 * **Lighthouses at zoom 14** (myTracks Neo's `build-lighthouses`): a building or part that is a
   lighthouse (`man_made=lighthouse`, `tower:type=lighthouse`, or the value `lighthouse`) carries
   `lighthouse` = 1, `mark_colour` (`seamark:landmark:colour` as mapped, lower case, a list joined
@@ -121,6 +125,9 @@ which these layers replace:
   surface with its bays and parked cars and leave out those under the ground or on a roof. The
   schema's landuse table does not read car parks, and the `poi` layer keeps only their point. No
   map style draws the class, so the 2D map does not change.
+* **Farmyards at zoom 14** (myTracks Neo's `build-rural-buildings`): the areas of `landuse=farmyard` in
+  the `landuse` layer as class `farmyard`, by which the app takes an unnamed building for a barn. The
+  schema's landuse table does not read them, and no map style draws the class.
 * **Solar parks from zoom 12 on** (myTracks Neo's `build-tall-landmarks`): the areas of solar plants
   (`power=plant` with `plant:source=solar`) and of solar generators of 2,000 m² or more mapped by
   themselves, in the `landuse` layer as class `solar`. Not those with a building tag, with
@@ -145,11 +152,18 @@ which these layers replace:
   from far away, an area as its center. `kind` is `wind_turbine` (`power=generator` with
   `generator:source=wind`), `chimney`, `cooling_tower` (also `tower:type=cooling`), `water_tower` or
   `communications_tower` (also `man_made=tower` with `tower:type=communication`), from `man_made`,
-  else `building` or `building:part`. Each only where mapped: `height` (else `building:height`, else
-  `seamark:landmark:height`), `material` and `colour` (else `building:colour`, else
+  else `building` or `building:part`; and (myTracks Neo's `build-towers-and-masts`) `mast`
+  (`man_made=mast` with `tower:type=communication`, or without a type and with `communication:*=yes`
+  or `telecom`; not lamps, flagpoles and masts that say nothing) or `observation_tower`
+  (`man_made=tower` with `tower:type=observation`, or a `watchtower` that is a `tourism=viewpoint`). Each only where mapped: `height` (else `building:height`, else
+  `seamark:landmark:height`), `material` (else `building:material`, else a `tower:construction` of `wood`,
+  `stone`, `brick` or `steel`) and `colour` (else `building:colour`, else
   `seamark:landmark:colour`; a list joined by `;`), lower case; of a wind turbine `hub_height`,
   `rotor_diameter`, `power` in kW, `model` and `axis` = `vertical`; of the others `width`
-  (`diameter`, else `width`, else an area's as the circle of its size). A turbine's `height` is meant
+  (`diameter`, else `width`, else an area's as the circle of its size); of a communications tower, a
+  mast and an observation tower `construction` (`tower:construction`: `lattice`, also for
+  `lattice_steel`, `freestanding`, `guyed_lattice`, `guyed_tube`, `monopole`, `concrete` or `concealed`,
+  anything else left out). A turbine's `height` is meant
   to be the blade's tip, but often is the hub's. At zoom 13 all wind turbines, and the others with a
   mapped height of 40 m or more, with the same attributes as at zoom 14.
   A building or part that is one of them carries `landmark` = its kind at zoom 14. A wind turbine, a
@@ -159,6 +173,15 @@ which these layers replace:
   tile, 102 chimneys, 4 cooling towers, 19 water towers, 262 communications towers and 122 solar
   parks, as many as in the extract. Gzipped, zoom 12 grows by 0.1 %, zoom 13 by 0.3 % and zoom 14 by
   0.1 % (transportation, building and landuse layers).
+  At zoom 14 the layer also holds the small structures of the countryside that are mapped without a
+  building (`build-rural-buildings`), with `height` and `width`: `substation` (`power=substation` without
+  a `substation` value or with `minor_distribution`; those of the grid are fenced grounds), `silo`,
+  `storage_tank`, `slurry_tank` and `hunting_stand` (`amenity=hunting_stand`). They are here and not in
+  the `poi` layer because the 2D map draws icons for that one.
+  In the same region (2026-12-23) there are 349 masts, 44 observation towers, 2,835 substations, 3,913
+  hunting stands, 379 silos, 521 storage and 134 slurry tanks as points, 10,809 farmyards, and some 3,000
+  buildings of value `yes` that got a `kind`, as in the extract. Zoom 14 grows by 2.1 %
+  (the same three layers), zoom 13 by 0.03 %; no other feature changes.
 * **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
   (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.

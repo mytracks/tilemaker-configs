@@ -272,9 +272,16 @@ public class Building implements
       if (kindWritten == null && "terminal".equals(source.getString("aeroway"))) {
         kindWritten = "terminal";
       }
+      // Nor does a hut say more than yes that is a substation, a shelter, a silo, a tank or a ruin
+      // by another tag: myTracks Neo builds each as what it is.
+      if (kindWritten == null) {
+        kindWritten = SceneDetails.kindByOtherTags(source);
+      }
       feature
         .setAttrWithMinzoom("kind", kindWritten, 14)
         .setAttrWithMinzoom("part", isPart ? 1 : null, 14)
+        // A roof on posts, whatever its kind: the light constructions of the French cadastre.
+        .setAttrWithMinzoom("wall", source.hasTag("wall", "no") ? 0 : null, 14)
         .setAttrWithMinzoom("landmark", landmark, 14)
         .setAttrWithMinzoom("height", coalesce(SceneDetails.meters(source.getString("height")),
           SceneDetails.meters(source.getString("building:height")), markHeight), 14)
