@@ -212,6 +212,9 @@ final class SceneDetails {
   /** The cranes that may be seen from far away, which are written at zoom 13 too. */
   private static final Set<String> TALL_CRANES = Set.of("gantry", "portal");
 
+  /** What a container terminal's ground is mapped as; not a site or a pier that names its cargo. */
+  private static final Set<String> PORT_GROUND = Set.of("industrial", "harbour", "port", "commercial", "railway", "depot");
+
   /** What a storage tank holds that makes it a farm's open one. */
   private static final Set<String> SLURRY = Set.of("slurry", "manure");
 
@@ -666,6 +669,57 @@ final class SceneDetails {
     }
   }
 
+  /**
+   * The areas of container terminals and depots of containers, in the layer of the cranes, whose ground
+   * myTracks Neo's 3D world fills with stacks (change {@code build-port-cranes}): the map holds no
+   * containers. Not a class of the {@code landuse} layer, of which the app paints every one it does not
+   * know over the ground. Their {@code direction} is told here, as a tile's border cuts the area, and
+   * the stacks run on from one tile into the next.
+   */
+  private static void containerTerminal(SourceFeature feature, FeatureCollector features) {
+    if (!isContainerTerminal(feature)) {
+      return;
+    }
+    var terminal = features.polygon(CRANE_LAYER)
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(14)
+      .setAttr("kind", "terminal");
+    try {
+      Box box = Box.of(feature.worldGeometry());
+      if (box != null) {
+        terminal.setAttr("direction", box.direction());
+      }
+    } catch (GeometryException e) {
+      // Its stacks run north and south.
+    }
+  }
+
+  private static boolean isContainerTerminal(SourceFeature feature) {
+    if (feature.isPoint() || !feature.canBePolygon() || feature.hasTag("building") || feature.hasTag("building:part") ||
+      feature.hasTag("natural") || feature.hasTag("landuse", "construction", "proposed", "brownfield", "greenfield")) {
+      return false;
+    }
+    if (feature.hasTag("man_made", "container_terminal") || feature.hasTag("industrial", "container_terminal") ||
+      feature.hasTag("railway", "container_terminal")) {
+      return true;
+    }
+    String ground = feature.getString("landuse");
+    return ground != null && PORT_GROUND.contains(ground) &&
+      (feature.hasTag("depot", "container") || holdsContainers(feature.getString("cargo")));
+  }
+
+  /** Whether {@code container} is among the cargoes of a list as {@code container;bulk}. */
+  private static boolean holdsContainers(String cargo) {
+    if (cargo != null) {
+      for (String value : cargo.split(";")) {
+        if (value.strip().startsWith("container")) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** A power in whole kilowatts, from W, kW, MW or GW, or null: {@code yes} says nothing. */
   static Integer kilowatts(Object tag) {
     if (!(tag instanceof String value)) {
@@ -836,6 +890,7 @@ final class SceneDetails {
     bridgePoints(feature, features);
     landmarkPoint(feature, features);
     crane(feature, features);
+    containerTerminal(feature, features);
     if (lighthouse(feature, features)) {
       return;
     }

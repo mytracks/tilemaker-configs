@@ -200,6 +200,10 @@ which these layers replace:
   category `container`, whose heights are hardly ever mapped. In Hamburg there are 180 cranes, in South Holland with Rotterdam 452, as in the
   extracts of 2026-12-25. With the windmills zoom 13 grows by 0.12 and 0.13 % there and zoom 14 by 0.03 and 0.09 % (transportation, building and landuse
   layers); no other feature changes.
+  At zoom 14 also container terminals and depots as areas, `kind` = `terminal`: `man_made`, `industrial` or `railway` = `container_terminal`,
+  or `cargo` with `container` or `depot=container` where the `landuse` is industrial, harbour, port, commercial, railway or depot; not
+  buildings, water or a site under construction. They carry the `direction` of their smallest box, as the cranes. They are not a class of
+  `landuse`, as the app paints a class it does not know over the ground. The planet has some 1,150 (2026-12-26).
 * **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
   (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
