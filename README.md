@@ -182,11 +182,33 @@ which these layers replace:
   hunting stands, 379 silos, 521 storage and 134 slurry tanks as points, 10,809 farmyards, and some 3,000
   buildings of value `yes` that got a `kind`, as in the extract. Zoom 14 grows by 2.1 %
   (the same three layers), zoom 13 by 0.03 %; no other feature changes.
+* **Windmills in `landmark_point` at zoom 14** (myTracks Neo's `build-windmills`): `kind` = `windmill` for `man_made=windmill`, else
+  for the value `windmill` of `building` or `building:part`, with `height`, `width`, `material` and `colour` as the others and, each only
+  where known, `mill_type` (`windmill:type`: `post`, `smock`, `tower` or `tjasker`, also from the Dutch and German names), `outline` (an area's
+  shape, which tells the type where the map does not: `round`, `octagon` or `square`, else `other`, as of a mill mapped with its
+  house), `sails` = 1 or 0 (`windmill:vanes`), `disused` = 1 (`disused` or `windmill:disused`) and `ruins` = 1 (`ruins=yes`,
+  `historic=ruins`, `building=ruins`). A building that is one carries `landmark` = `windmill`. Never at zoom 13: a mapped height of 40 m or
+  more is mostly one above the sea. In South Holland (extract of 2026-12-25) there are 255,
+  in the region of Detmold 66, as in the extracts.
+* **`crane` at zooms 13 and 14** (myTracks Neo's `build-port-cranes`): the cranes of ports and works (`man_made=crane`) as points,
+  `kind` = `crane`, an area as its center. Each only where mapped: `type` (`crane:type`: `gantry`, `portal`, `floor`, `tower` or
+  `lift`), `category` (`seamark:crane:category`: `container`, `travelling`, `sheerlegs` or `a-frame`), `height` (else `crane:height`) and
+  `radius` (`crane:maxradius`) in meters, `colour`. An area is a crane's foot or, in most ports, the strip or the storage block its cranes travel over; it
+  carries its smallest box: `length` and `width` in meters, `direction` (of the longer side, degrees from north clockwise, below 180) and
+  `fill`, the share of the box it fills. The box, since a tile's border would cut the area itself. And the rails they travel on as lines, `kind` = `rail`:
+  `man_made=crane_rail`, or an open way of `man_made=crane`. At zoom 13 the rails and the cranes of type `gantry` or `portal` or of
+  category `container`, whose heights are hardly ever mapped. In Hamburg there are 180 cranes, in South Holland with Rotterdam 452, as in the
+  extracts of 2026-12-25. With the windmills zoom 13 grows by 0.12 and 0.13 % there and zoom 14 by 0.03 and 0.09 % (transportation, building and landuse
+  layers); no other feature changes.
+  At zoom 14 also container terminals and depots as areas, `kind` = `terminal`: `man_made`, `industrial` or `railway` = `container_terminal`,
+  or `cargo` with `container` or `depot=container` where the `landuse` is industrial, harbour, port, commercial, railway or depot; not
+  buildings, water or a site under construction. They carry the `direction` of their smallest box, as the cranes. They are not a class of
+  `landuse`, as the app paints a class it does not know over the ground. The planet has some 1,150 (2026-12-26).
 * **`tree` at zoom 14:** each tree (`natural=tree`) as a point and each row of trees
   (`natural=tree_row`) as a line, with `leaf_type` (broadleaved, needleleaved, mixed, leafless),
   `genus`, and `height` and `crown` (the crown's diameter, `diameter_crown`) in meters.
 
-These four layers come from the transportation layer, which receives every OSM element for them
+These layers come from the transportation layer, which receives every OSM element for them
 (`OsmAllProcessor`): the generated OpenMapTiles schema lists its own layers only. The lighthouses
 without a building come the same way, so they need the transportation layer in the build. Measured on the
 centre of Munich (20 tiles at zoom 14, Oberbayern extract): 3.82 MB gzipped before, 4.30 MB after
