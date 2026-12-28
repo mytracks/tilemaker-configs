@@ -283,6 +283,7 @@ public class Building implements
         // A roof on posts, whatever its kind: the light constructions of the French cadastre.
         .setAttrWithMinzoom("wall", source.hasTag("wall", "no") ? 0 : null, 14)
         .setAttrWithMinzoom("landmark", landmark, 14)
+        .setAttrWithMinzoom("ship_type", SceneDetails.shipType(source), 14)
         .setAttrWithMinzoom("height", coalesce(SceneDetails.meters(source.getString("height")),
           SceneDetails.meters(source.getString("building:height")), markHeight), 14)
         .setAttrWithMinzoom("min_height", coalesce(SceneDetails.meters(source.getString("min_height")),
