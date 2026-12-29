@@ -11,6 +11,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.locationtech.jts.algorithm.MinimumDiameter;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.Polygon;
 import org.openmaptiles.generated.OpenMapTilesSchema;
 
 /**
@@ -28,8 +32,13 @@ import org.openmaptiles.generated.OpenMapTilesSchema;
  * and the layer {@code bridge_point} of their supports and their clearance over the water.
  * <p>
  * And the structures one sees from far away: the layer {@code landmark_point} of wind turbines,
- * chimneys, cooling towers, water towers, communications towers, masts and observation towers; and
- * of the small ones of the countryside that are mapped without a building.
+ * chimneys, cooling towers, water towers, communications towers, masts, observation towers and
+ * windmills; and of the small ones of the countryside that are mapped without a building.
+ * <p>
+ * And the cranes of ports and works with the rails they travel on: the layer {@code crane}.
+ * <p>
+ * And the overhead power lines with their pylons and substations, the layer {@code power_line}, and what
+ * tells the ships that lie moored for good apart.
  */
 final class SceneDetails {
 
@@ -39,6 +48,8 @@ final class SceneDetails {
   static final String TREE_LAYER = "tree";
   static final String BRIDGE_POINT_LAYER = "bridge_point";
   static final String LANDMARK_POINT_LAYER = "landmark_point";
+  static final String CRANE_LAYER = "crane";
+  static final String POWER_LINE_LAYER = "power_line";
   private static final int BUFFER_SIZE = 4;
 
   /** The road points osmDrive draws: zebra stripes at crossings, traffic lights at signals. */
@@ -116,10 +127,11 @@ final class SceneDetails {
   private static final String COMMUNICATIONS_TOWER = "communications_tower";
   private static final String MAST = "mast";
   private static final String OBSERVATION_TOWER = "observation_tower";
+  private static final String WINDMILL = "windmill";
 
   /** The values of {@code man_made}, {@code building} and {@code building:part} that name a landmark. */
   private static final Set<String> LANDMARK_VALUES = Set.of(
-    CHIMNEY, COOLING_TOWER, WATER_TOWER, COMMUNICATIONS_TOWER
+    CHIMNEY, COOLING_TOWER, WATER_TOWER, COMMUNICATIONS_TOWER, WINDMILL
   );
 
   /**
@@ -150,6 +162,197 @@ final class SceneDetails {
 
   /** The landmarks that carry how they are built. */
   private static final Set<String> CONSTRUCTED = Set.of(COMMUNICATIONS_TOWER, MAST, OBSERVATION_TOWER);
+
+  /**
+   * How a windmill is built, by the values of {@code windmill:type}, which is mapped in words of several
+   * languages: a mill whose body turns on a post, one of eight sides whose cap turns, or a round
+   * tower. A {@code tjasker} is a small screw on a slanting pole. Names that say only where a mill
+   * stands or how high (a Dutch {@code stellingmolen}) are left out: its outline tells more.
+   */
+  private static final Map<String, String> MILL_TYPES = Map.ofEntries(
+    Map.entry("post", "post"),
+    Map.entry("post_mill", "post"),
+    Map.entry("standerdmolen", "post"),
+    Map.entry("standaardmolen", "post"),
+    Map.entry("wipmolen", "post"),
+    Map.entry("spinnenkop", "post"),
+    Map.entry("paltrok", "post"),
+    Map.entry("paltrockwindmühle", "post"),
+    Map.entry("bockwindmühle", "post"),
+    Map.entry("smock", "smock"),
+    Map.entry("smock_mill", "smock"),
+    Map.entry("tower", "tower"),
+    Map.entry("tower_mill", "tower"),
+    Map.entry("turmholländer", "tower"),
+    Map.entry("de:turmholländer", "tower"),
+    Map.entry("turmholländermühle", "tower"),
+    Map.entry("tjasker", "tjasker")
+  );
+
+  /** An outline longer than this times its width is no mill's alone, but one with its house. */
+  private static final double MILL_LONGEST = 1.2;
+  /** A corner of an outline turns by more than this, in radians; less is a point along a wall. */
+  private static final double CORNER_TURN = Math.toRadians(12);
+  /** From this share of a circle's area for the same rim on, an outline of many corners is round. */
+  private static final double ROUNDNESS = 0.88;
+
+  /** The kinds of cranes, by the values of {@code crane:type}. */
+  private static final Map<String, String> CRANE_TYPES = Map.ofEntries(
+    Map.entry("gantry_crane", "gantry"),
+    Map.entry("gantry", "gantry"),
+    Map.entry("rail_mounted_gantry", "gantry"),
+    Map.entry("rail_mounted_gantry_crane", "gantry"),
+    Map.entry("portal_crane", "portal"),
+    Map.entry("portal", "portal"),
+    Map.entry("luffing jib crane", "portal"),
+    Map.entry("floor-mounted_crane", "floor"),
+    Map.entry("tower_crane", "tower"),
+    Map.entry("travel_lift", "lift")
+  );
+
+  /** What a crane is for, by the seamarks' list. */
+  private static final Set<String> CRANE_CATEGORIES = Set.of("container", "travelling", "sheerlegs", "a-frame");
+
+  /** The cranes that may be seen from far away, which are written at zoom 13 too. */
+  private static final Set<String> TALL_CRANES = Set.of("gantry", "portal");
+
+  /**
+   * How a pylon carries its conductors, by the values of {@code design}. More than the app has models for,
+   * so that another model needs no build of the planet; a value with its count of levels or its guys is
+   * taken to the shape alone.
+   */
+  private static final Map<String, String> PYLON_DESIGNS = Map.ofEntries(
+    Map.entry("donau", "donau"),
+    Map.entry("donau_inverse", "donau_inverse"),
+    Map.entry("one-level", "one-level"),
+    Map.entry("semi-horizontal_one-level", "one-level"),
+    Map.entry("two-level", "two-level"),
+    Map.entry("three-level", "three-level"),
+    Map.entry("four-level", "four-level"),
+    Map.entry("six-level", "six-level"),
+    Map.entry("barrel", "barrel"),
+    Map.entry("portal", "portal"),
+    Map.entry("portal_two-level", "portal"),
+    Map.entry("portal_three-level", "portal"),
+    Map.entry("h-frame", "h-frame"),
+    Map.entry("guyed_h-frame", "h-frame"),
+    Map.entry("h-frame_one-level", "h-frame"),
+    Map.entry("h-frame_two-level", "h-frame"),
+    Map.entry("h-frame_three-level", "h-frame"),
+    Map.entry("guyed_v-frame", "v-frame"),
+    Map.entry("guyed-v", "v-frame"),
+    Map.entry("y-frame", "y-frame"),
+    Map.entry("delta", "delta"),
+    Map.entry("delta_two-level", "delta"),
+    Map.entry("bipole", "bipole"),
+    Map.entry("triangle", "triangle"),
+    Map.entry("armless_triangle", "triangle"),
+    Map.entry("asymmetric", "asymmetric"),
+    Map.entry("armless_asymmetric", "asymmetric"),
+    Map.entry("flag", "flag"),
+    Map.entry("armless_flag", "flag"),
+    Map.entry("monopolar", "monopolar"),
+    Map.entry("guyed_monopolar", "monopolar")
+  );
+
+  /** What a pylon is built as, by {@code structure}; most are lattice, which goes without saying. */
+  private static final Map<String, String> PYLON_STRUCTURES = Map.of("tubular", "tubular", "solid", "solid");
+
+  /** Where what carries power is not to be seen from outside, by the values of {@code location}. */
+  private static final Set<String> HIDDEN_LOCATIONS = Set.of("underground", "indoor", "underwater", "kiosk");
+
+  /** The transformers that are no large box on a substation's ground: on poles, or instruments in a bay. */
+  private static final Set<String> SMALL_TRANSFORMERS = Set.of(
+    "distribution", "minor_distribution", "current", "potential", "booster", "no"
+  );
+
+  /**
+   * A substation that does not say of which kind it is, is a ground from this area on, in square meters; most
+   * smaller ones are huts at a street, which {@link #smallStructure} writes.
+   */
+  private static final double SUBSTATION_GROUND = 100;
+
+  /** A voltage above this, in kilovolts, is a mistake: the highest line has 1,150. */
+  private static final double HIGHEST_VOLTAGE = 2_000;
+
+  /**
+   * The kinds of ships, by the values of {@code ship:type}, with spaces written as {@code _}. A
+   * {@code warship} has no model in the app yet and is built by its length.
+   */
+  private static final Map<String, String> SHIP_TYPES = Map.ofEntries(
+    Map.entry("submarine", "submarine"),
+    Map.entry("semi_submarine", "submarine"),
+    Map.entry("tug", "tug"),
+    Map.entry("tugboat", "tug"),
+    Map.entry("steam_tug", "tug"),
+    Map.entry("icebreaker", "tug"),
+    Map.entry("lifeboat", "tug"),
+    Map.entry("fireboat", "tug"),
+    Map.entry("patrol_boat", "tug"),
+    Map.entry("police_boat", "tug"),
+    Map.entry("pilot_boat", "tug"),
+    Map.entry("harbour_service", "tug"),
+    Map.entry("buoy_tender", "tug"),
+    Map.entry("lighthouse_tender", "tug"),
+    Map.entry("fishing_boat", "tug"),
+    Map.entry("fishing_trawler", "tug"),
+    Map.entry("trawler", "tug"),
+    Map.entry("cutter", "tug"),
+    Map.entry("cargo", "cargo"),
+    Map.entry("cargo_ship", "cargo"),
+    Map.entry("cargo_riverboat", "cargo"),
+    Map.entry("freighter", "cargo"),
+    Map.entry("tanker", "cargo"),
+    Map.entry("liberty_ship", "cargo"),
+    Map.entry("passenger", "passenger"),
+    Map.entry("passenger_ship", "passenger"),
+    Map.entry("ferry", "passenger"),
+    Map.entry("ocean_liner", "passenger"),
+    Map.entry("cruise_ship", "passenger"),
+    Map.entry("river_cruiser", "passenger"),
+    Map.entry("riverboat", "passenger"),
+    Map.entry("paddle_steamer", "passenger"),
+    Map.entry("stern_wheeler", "passenger"),
+    Map.entry("excursion_boat", "passenger"),
+    Map.entry("lightship", "lightship"),
+    Map.entry("light_vessel", "lightship"),
+    Map.entry("sailing_ship", "sailing"),
+    Map.entry("sailship", "sailing"),
+    Map.entry("sailboat", "sailing"),
+    Map.entry("steel_sailing_vessel", "sailing"),
+    Map.entry("full_rigged_ship", "sailing"),
+    Map.entry("schooner", "sailing"),
+    Map.entry("bark", "sailing"),
+    Map.entry("barque", "sailing"),
+    Map.entry("brig", "sailing"),
+    Map.entry("galleon", "sailing"),
+    Map.entry("tjalk", "sailing"),
+    Map.entry("racing_yacht", "sailing"),
+    Map.entry("floating_crane", "crane"),
+    Map.entry("pontoon_crane", "crane"),
+    Map.entry("barge", "barge"),
+    Map.entry("pontoon", "barge"),
+    Map.entry("warship", "warship"),
+    Map.entry("frigate", "warship"),
+    Map.entry("destroyer", "warship"),
+    Map.entry("destroyer_escort", "warship"),
+    Map.entry("battleship", "warship"),
+    Map.entry("cruiser", "warship"),
+    Map.entry("light_cruiser", "warship"),
+    Map.entry("heavy_cruiser", "warship"),
+    Map.entry("corvette", "warship"),
+    Map.entry("aircraft_carrier", "warship"),
+    Map.entry("minesweeper", "warship"),
+    Map.entry("minelayer", "warship"),
+    Map.entry("monitor", "warship"),
+    Map.entry("ram_ship", "warship"),
+    Map.entry("gunboat", "warship"),
+    Map.entry("torpedo_boat", "warship"),
+    Map.entry("landing_ship", "warship")
+  );
+
+  /** What a container terminal's ground is mapped as; not a site or a pier that names its cargo. */
+  private static final Set<String> PORT_GROUND = Set.of("industrial", "harbour", "port", "commercial", "railway", "depot");
 
   /** What a storage tank holds that makes it a farm's open one. */
   private static final Set<String> SLURRY = Set.of("slurry", "manure");
@@ -356,7 +559,7 @@ final class SceneDetails {
    * {@code tower:type=communication}, as many television towers are mapped), {@code mast} (only one
    * for communication, see {@link #isCommunicationMast}) or {@code observation_tower}
    * ({@code man_made=tower} with {@code tower:type=observation}, or a watchtower that is a
-   * viewpoint); null for none.
+   * viewpoint) or {@code windmill}; null for none.
    */
   static String landmark(SourceFeature feature) {
     if (feature.hasTag("power", "generator") && feature.hasTag("generator:source", "wind")) {
@@ -449,6 +652,403 @@ final class SceneDetails {
     return landmark != null && MODELLED_LANDMARKS.contains(landmark);
   }
 
+  /** A meter's length in the world's web mercator, a square of side 1, where the geometry lies. */
+  private static double worldMeter(Geometry geometry) {
+    double latitude = GeoUtils.getWorldLat(geometry.getCentroid().getY());
+    return 1 / (EARTH_CIRCUMFERENCE * Math.cos(Math.toRadians(latitude)));
+  }
+
+  /** An area's smallest box: its sides in meters, its longer side's direction, and the share of it the area fills. */
+  private record Box(double length, double width, int direction, double fill) {
+
+    static Box of(Geometry area) {
+      Coordinate[] corners = MinimumDiameter.getMinimumRectangle(area).getCoordinates();
+      if (corners.length < 5) {
+        return null;
+      }
+      double meter = worldMeter(area);
+      double first = corners[0].distance(corners[1]) / meter;
+      double second = corners[1].distance(corners[2]) / meter;
+      if (first <= 0 || second <= 0) {
+        return null;
+      }
+      Coordinate from = first >= second ? corners[0] : corners[1];
+      Coordinate to = first >= second ? corners[1] : corners[2];
+      // The world's y counts southwards.
+      double degrees = Math.toDegrees(Math.atan2(to.x - from.x, from.y - to.y));
+      return new Box(Math.max(first, second), Math.min(first, second), (int) Math.floorMod(Math.round(degrees), 180L),
+        area.getArea() / (meter * meter) / (first * second));
+    }
+  }
+
+  private static double tenths(double value) {
+    return Math.round(value * 10) / 10.0;
+  }
+
+  /**
+   * The shape of a windmill's outline, which tells its type where the map does not: {@code round},
+   * {@code octagon} or {@code square}, else {@code other}, as of a mill mapped with its house. Told here
+   * and not by the app, since a tile's border cuts outlines.
+   */
+  static String millOutline(Geometry area) {
+    Box box = Box.of(area);
+    if (box == null || !(area instanceof Polygon polygon) || box.length() > MILL_LONGEST * box.width()) {
+      return "other";
+    }
+    Coordinate[] ring = polygon.getExteriorRing().getCoordinates();
+    int count = ring.length - 1;
+    int corners = 0;
+    for (int i = 0; i < count; i++) {
+      Coordinate before = ring[(i + count - 1) % count];
+      Coordinate at = ring[i];
+      Coordinate after = ring[(i + 1) % count];
+      double turn = Math.atan2(after.y - at.y, after.x - at.x) - Math.atan2(at.y - before.y, at.x - before.x);
+      if (Math.abs(Math.IEEEremainder(turn, 2 * Math.PI)) > CORNER_TURN) {
+        corners++;
+      }
+    }
+    if (corners == 4) {
+      return box.fill() > 0.9 ? "square" : "other";
+    }
+    double rim = polygon.getExteriorRing().getLength();
+    boolean isRound = 4 * Math.PI * polygon.getArea() / (rim * rim) > ROUNDNESS;
+    // A finely drawn circle turns by less than a corner at each point.
+    return !isRound ? "other" : corners == 8 ? "octagon" : "round";
+  }
+
+  /** Whether a windmill has its sails, 1 or 0, from {@code windmill:vanes}, or null where it does not say. */
+  static Integer sails(Object tag) {
+    if ("yes".equals(tag)) {
+      return 1;
+    }
+    if ("no".equals(tag)) {
+      return 0;
+    }
+    Double count = plainNumber(tag);
+    return count == null ? null : count > 0 ? 1 : 0;
+  }
+
+  /**
+   * What a windmill's point carries beside a landmark's sizes: its {@code mill_type} ({@code post},
+   * {@code smock}, {@code tower} or {@code tjasker}), its {@code outline} (see {@link #millOutline}),
+   * {@code sails}, and {@code disused} and {@code ruins} = 1.
+   */
+  private static void windmill(SourceFeature feature, FeatureCollector.Feature point) {
+    String outline = null;
+    if (!feature.isPoint()) {
+      try {
+        outline = millOutline(feature.worldGeometry());
+      } catch (GeometryException e) {
+        outline = "other";
+      }
+    }
+    boolean isRuin = feature.hasTag("ruins", "yes") || feature.hasTag("historic", "ruins") ||
+      feature.hasTag("building", "ruins");
+    point
+      .setAttr("mill_type", firstKnown(feature.getString("windmill:type"), MILL_TYPES))
+      .setAttr("outline", outline)
+      .setAttr("sails", sails(feature.getString("windmill:vanes")))
+      .setAttr("disused", feature.hasTag("disused", "yes") || feature.hasTag("windmill:disused", "yes") ? 1 : null)
+      .setAttr("ruins", isRuin ? 1 : null);
+  }
+
+  /**
+   * Cranes and what they travel on, into {@code crane} at zoom 14, those that may be high and the
+   * rails at zoom 13 too. The {@code kind} {@code crane} is a point, an area as its center, with its
+   * {@code type} ({@code gantry}, {@code portal}, {@code floor}, {@code tower} or {@code lift}),
+   * {@code category}, {@code height} and {@code radius} in meters and {@code colour}. An area is one
+   * crane's foot or, more often, the strip on which cranes travel; it carries its smallest box:
+   * {@code length} and {@code width} in meters, {@code direction} in degrees from north clockwise,
+   * below 180, and {@code fill}, the share of the box it fills. The box and not the area, which a
+   * tile's border would cut, and with it the strip on which the app puts its cranes. The
+   * {@code kind} {@code rail} is a line: {@code man_made=crane_rail}, or an open way of
+   * {@code man_made=crane}, as rails are mapped too.
+   */
+  private static void crane(SourceFeature feature, FeatureCollector features) {
+    boolean isRail = feature.hasTag("man_made", "crane_rail");
+    if (!isRail && !feature.hasTag("man_made", "crane")) {
+      return;
+    }
+    if (isRail || !(feature.isPoint() || feature.canBePolygon())) {
+      if (feature.canBeLine()) {
+        features.line(CRANE_LAYER)
+          .setBufferPixels(BUFFER_SIZE)
+          .setMinZoom(13)
+          .setAttr("kind", "rail");
+      }
+      return;
+    }
+    String type = firstKnown(feature.getString("crane:type"), CRANE_TYPES);
+    String category = oneOf(feature.getString("seamark:crane:category"), CRANE_CATEGORIES);
+    String colour = text(feature.getString("colour"));
+    boolean isTall = (type != null && TALL_CRANES.contains(type)) || "container".equals(category);
+    var point = (feature.isPoint() ? features.point(CRANE_LAYER) : features.centroid(CRANE_LAYER))
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(isTall ? 13 : 14)
+      .setAttr("kind", "crane")
+      .setAttr("type", type)
+      .setAttr("category", category)
+      .setAttr("height", coalesce(meters(feature.getString("height")), meters(feature.getString("crane:height"))))
+      .setAttr("radius", meters(feature.getString("crane:maxradius")))
+      .setAttr("colour", colour != null ? colour.strip().toLowerCase(Locale.ROOT) : null);
+    if (feature.isPoint()) {
+      return;
+    }
+    try {
+      Box box = Box.of(feature.worldGeometry());
+      if (box != null) {
+        point
+          .setAttr("length", tenths(box.length()))
+          .setAttr("width", tenths(box.width()))
+          .setAttr("direction", box.direction())
+          .setAttr("fill", Math.round(box.fill() * 100) / 100.0);
+      }
+    } catch (GeometryException e) {
+      // Without its box it is a crane at its place, as a node is.
+    }
+  }
+
+  /**
+   * The areas of container terminals and depots of containers, in the layer of the cranes, whose ground
+   * myTracks Neo's 3D world fills with stacks (change {@code build-port-cranes}): the map holds no
+   * containers. Not a class of the {@code landuse} layer, of which the app paints every one it does not
+   * know over the ground. Their {@code direction} is told here, as a tile's border cuts the area, and
+   * the stacks run on from one tile into the next.
+   */
+  private static void containerTerminal(SourceFeature feature, FeatureCollector features) {
+    if (!isContainerTerminal(feature)) {
+      return;
+    }
+    var terminal = features.polygon(CRANE_LAYER)
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(14)
+      .setAttr("kind", "terminal");
+    try {
+      Box box = Box.of(feature.worldGeometry());
+      if (box != null) {
+        terminal.setAttr("direction", box.direction());
+      }
+    } catch (GeometryException e) {
+      // Its stacks run north and south.
+    }
+  }
+
+  private static boolean isContainerTerminal(SourceFeature feature) {
+    if (feature.isPoint() || !feature.canBePolygon() || feature.hasTag("building") || feature.hasTag("building:part") ||
+      feature.hasTag("natural") || feature.hasTag("landuse", "construction", "proposed", "brownfield", "greenfield")) {
+      return false;
+    }
+    if (feature.hasTag("man_made", "container_terminal") || feature.hasTag("industrial", "container_terminal") ||
+      feature.hasTag("railway", "container_terminal")) {
+      return true;
+    }
+    String ground = feature.getString("landuse");
+    return ground != null && PORT_GROUND.contains(ground) &&
+      (feature.hasTag("depot", "container") || holdsContainers(feature.getString("cargo")));
+  }
+
+  /** Whether {@code container} is among the cargoes of a list as {@code container;bulk}. */
+  private static boolean holdsContainers(String cargo) {
+    if (cargo != null) {
+      for (String value : cargo.split(";")) {
+        if (value.strip().startsWith("container")) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** The highest of a tag's voltages, separated by {@code ;}, in whole kilovolts, at least 1, or null. */
+  static Integer kilovolts(Object tag) {
+    if (!(tag instanceof String value)) {
+      return null;
+    }
+    double highest = 0;
+    for (String part : value.split(";")) {
+      Double volts = plainNumber(part);
+      if (volts != null && volts / 1_000 <= HIGHEST_VOLTAGE) {
+        highest = Math.max(highest, volts / 1_000);
+      }
+    }
+    return highest > 0 ? (int) Math.max(1, Math.round(highest)) : null;
+  }
+
+  /** The sum of a tag's counts, separated by {@code ;}, as of the cables of a line's circuits, or null. */
+  static Integer sum(Object tag) {
+    if (!(tag instanceof String value)) {
+      return null;
+    }
+    int sum = 0;
+    for (String part : value.split(";")) {
+      Integer count = count(part);
+      sum += count != null ? count : 0;
+    }
+    return sum > 0 ? sum : null;
+  }
+
+  /**
+   * The overhead power lines, into {@code power_line} (change {@code build-power-lines} of myTracks Neo),
+   * by {@code kind}: at zooms 13 and 14 a {@code line} ({@code power=line}) with every node, since these are its
+   * pylons, as an aerialway's are, and a {@code tower} as a point only where it tells more than that it is one,
+   * as the lines' nodes say that already for 18 million of them. At zoom 14 a {@code portal}, and what a
+   * substation holds: its ground ({@code substation}) with its {@code area} and the {@code direction} of its
+   * smallest box, which a tile's border would cut, its {@code busbar} and {@code bay} lines, and each
+   * {@code transformer}. A layer of its own, as every version of the app and the map's styles read
+   * {@code transportation}.
+   */
+  private static void powerLine(SourceFeature feature, FeatureCollector features) {
+    String power = feature.getString("power");
+    if (power == null || oneOf(feature.getString("location"), HIDDEN_LOCATIONS) != null) {
+      return;
+    }
+    switch (power) {
+      case "line", "busbar" -> {
+        if (!feature.canBeLine() || feature.hasTag("tunnel", "yes")) {
+          return;
+        }
+        boolean isBay = feature.hasTag("line", "bay");
+        boolean isBusbar = "busbar".equals(power) || feature.hasTag("line", "busbar", "bus");
+        features.line(POWER_LINE_LAYER)
+          .setBufferPixels(BUFFER_SIZE)
+          .setMinZoom(isBay || isBusbar ? 14 : 13)
+          .setMinPixelSize(0)
+          // The pylons stand almost on one straight line and would be dropped.
+          .setPixelToleranceAtAllZooms(0)
+          .setAttr("kind", isBusbar ? "busbar" : isBay ? "bay" : "line")
+          .setAttr("voltage", kilovolts(feature.getString("voltage")))
+          .setAttr("cables", isBay || isBusbar ? null : sum(feature.getString("cables")));
+      }
+      case "tower" -> {
+        String design = firstKnown(feature.getString("design"), PYLON_DESIGNS);
+        String structure = firstKnown(feature.getString("structure"), PYLON_STRUCTURES);
+        Double height = meters(feature.getString("height"));
+        String colour = text(feature.getString("colour"));
+        if (feature.isPoint() && (design != null || structure != null || height != null || colour != null)) {
+          features.point(POWER_LINE_LAYER)
+            .setBufferPixels(BUFFER_SIZE)
+            .setMinZoom(13)
+            .setAttr("kind", "tower")
+            .setAttr("design", design)
+            .setAttr("structure", structure)
+            .setAttr("height", height)
+            .setAttr("colour", colour != null ? colour.strip().toLowerCase(Locale.ROOT) : null);
+        }
+      }
+      case "portal" -> {
+        // A few are mapped as the line from one of their feet to the other.
+        if (feature.isPoint() || feature.canBeLine()) {
+          (feature.isPoint() ? features.point(POWER_LINE_LAYER) : features.line(POWER_LINE_LAYER).setMinPixelSize(0))
+            .setBufferPixels(BUFFER_SIZE)
+            .setMinZoom(14)
+            .setAttr("kind", "portal");
+        }
+      }
+      case "transformer" -> {
+        if ((feature.isPoint() || feature.canBePolygon()) && !isBuilding(feature) && !feature.hasTag("location", "platform") &&
+          oneOf(feature.getString("transformer"), SMALL_TRANSFORMERS) == null) {
+          (feature.isPoint() ? features.point(POWER_LINE_LAYER) : features.centroid(POWER_LINE_LAYER))
+            .setBufferPixels(BUFFER_SIZE)
+            .setMinZoom(14)
+            .setAttr("kind", "transformer")
+            .setAttr("voltage", kilovolts(feature.getString("voltage")));
+        }
+      }
+      case "substation" -> substationGround(feature, features);
+      default -> {
+        // Generators are landmarks, and what else there is of power is not drawn.
+      }
+    }
+  }
+
+  /** A substation's ground, see {@link #powerLine}: no building, and no hut at a street. */
+  private static void substationGround(SourceFeature feature, FeatureCollector features) {
+    Double area = isBuilding(feature) || feature.hasTag("substation", "minor_distribution") ? null : squareMeters(feature);
+    if (area == null || (!feature.hasTag("substation") && area < SUBSTATION_GROUND)) {
+      return;
+    }
+    var ground = features.polygon(POWER_LINE_LAYER)
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(14)
+      .setAttr("kind", "substation")
+      .setAttr("voltage", kilovolts(feature.getString("voltage")))
+      .setAttr("area", (int) Math.max(1, Math.round(area)));
+    try {
+      Box box = Box.of(feature.worldGeometry());
+      if (box != null) {
+        ground.setAttr("direction", box.direction());
+      }
+    } catch (GeometryException e) {
+      // What the app adds to it stands north and south.
+    }
+  }
+
+  private static boolean isBuilding(SourceFeature feature) {
+    return feature.hasTag("building") || feature.hasTag("building:part");
+  }
+
+  /** Whether an element is mapped as a ship by a tag other than its building value; a wreck is none. */
+  private static boolean isShip(SourceFeature feature) {
+    return feature.hasTag("historic", "ship") || feature.hasTag("man_made", "ship");
+  }
+
+  /**
+   * The kind of a ship ({@code submarine}, {@code tug}, {@code cargo}, {@code passenger}, {@code lightship},
+   * {@code sailing}, {@code crane}, {@code barge} or {@code warship}) by its {@code ship:type}; {@code ship} for
+   * a building of another value that is mapped as a ship without a known type, which nothing else tells;
+   * null for every other element.
+   */
+  static String shipType(SourceFeature feature) {
+    boolean isMarked = isShip(feature);
+    boolean isShipBuilding = feature.hasTag("building", "ship");
+    if (!isMarked && !isShipBuilding && !feature.hasTag("building", "houseboat")) {
+      return null;
+    }
+    String mapped = feature.getString("ship:type");
+    String type = mapped == null ? null : firstKnown(mapped.strip().replace(' ', '_'), SHIP_TYPES);
+    return type != null ? type : isMarked && isBuilding(feature) && !isShipBuilding ? "ship" : null;
+  }
+
+  /**
+   * A ship that lies moored or ashore for good and is mapped as no building, into {@code landmark_point} at zoom
+   * 14 (change {@code build-moored-ships}): {@code kind} = {@code ship} with its {@code ship_type}, its
+   * {@code length}, {@code width} and {@code direction} from an area's smallest box, as a crane's, and
+   * {@code height} and {@code colour}. A node says no direction and mostly no size; it is written only with a
+   * mapped length, since most mark a ship that is mapped as a building, too.
+   */
+  private static void ship(SourceFeature feature, FeatureCollector features) {
+    if (!isShip(feature) || isBuilding(feature) || !(feature.isPoint() || feature.canBePolygon())) {
+      return;
+    }
+    Double length = meters(feature.getString("length"));
+    Double width = meters(feature.getString("width"));
+    Integer direction = null;
+    if (!feature.isPoint()) {
+      try {
+        Box box = Box.of(feature.worldGeometry());
+        length = box != null ? (Double) tenths(box.length()) : length;
+        width = box != null ? (Double) tenths(box.width()) : width;
+        direction = box != null ? (Integer) box.direction() : null;
+      } catch (GeometryException e) {
+        // Its mapped length, if it has one.
+      }
+    }
+    if (length == null) {
+      return;
+    }
+    String colour = text(feature.getString("colour"));
+    (feature.isPoint() ? features.point(LANDMARK_POINT_LAYER) : features.centroid(LANDMARK_POINT_LAYER))
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(14)
+      .setAttr("kind", "ship")
+      .setAttr("ship_type", shipType(feature))
+      .setAttr("length", length)
+      .setAttr("width", width)
+      .setAttr("direction", direction)
+      .setAttr("height", meters(feature.getString("height")))
+      .setAttr("colour", colour != null ? colour.strip().toLowerCase(Locale.ROOT) : null);
+  }
+
   /** A power in whole kilowatts, from W, kW, MW or GW, or null: {@code yes} says nothing. */
   static Integer kilowatts(Object tag) {
     if (!(tag instanceof String value)) {
@@ -494,7 +1094,8 @@ final class SceneDetails {
    * {@link #LANDMARK_Z13_HEIGHT} or more. Both zooms carry the same, since the far model is to be
    * the near one. The app decides what is large and what a model's name says, so that trying other
    * values needs no build of the planet. The small structures ({@link #smallStructure}) come the same
-   * way, at zoom 14 only.
+   * way, at zoom 14 only, and so do windmills, which are lower (a mapped height of 40 m or more is
+   * mostly one above the sea).
    */
   private static void landmarkPoint(SourceFeature feature, FeatureCollector features) {
     String landmark = landmark(feature);
@@ -517,7 +1118,7 @@ final class SceneDetails {
       text(feature.getString("seamark:landmark:colour")));
     var point = (feature.isPoint() ? features.point(LANDMARK_POINT_LAYER) : features.centroid(LANDMARK_POINT_LAYER))
       .setBufferPixels(BUFFER_SIZE)
-      .setMinZoom(isTurbine || (landmark != null && height != null && height >= LANDMARK_Z13_HEIGHT) ? 13 : 14)
+      .setMinZoom(isTurbine || (landmark != null && !WINDMILL.equals(landmark) && height != null && height >= LANDMARK_Z13_HEIGHT) ? 13 : 14)
       .setAttr("kind", kind)
       .setAttr("height", height)
       .setAttr("material", material != null ? material.strip().toLowerCase(Locale.ROOT) : null)
@@ -534,6 +1135,9 @@ final class SceneDetails {
         .setAttr("width", width)
         .setAttr("construction", CONSTRUCTED.contains(kind) ?
           firstKnown(feature.getString("tower:construction"), CONSTRUCTIONS) : null);
+      if (WINDMILL.equals(kind)) {
+        windmill(feature, point);
+      }
     }
   }
 
@@ -609,11 +1213,15 @@ final class SceneDetails {
    * {@code rail_crossing} (a path's) with its {@code barrier} and {@code light}; a tree ({@code natural=tree}) a point and a row of trees
    * ({@code natural=tree_row}) a line of {@code tree}, with {@code leaf_type}, {@code genus} and
    * {@code height} and {@code crown} (the crown's diameter) in meters. Zoom 14 only. Before them
-   * the points of bridges and the landmarks, which may be anything else as well.
+   * the points of bridges, the landmarks, cranes, power lines and ships, which may be anything else as well.
    */
   static void process(SourceFeature feature, FeatureCollector features) {
     bridgePoints(feature, features);
     landmarkPoint(feature, features);
+    crane(feature, features);
+    containerTerminal(feature, features);
+    powerLine(feature, features);
+    ship(feature, features);
     if (lighthouse(feature, features)) {
       return;
     }
