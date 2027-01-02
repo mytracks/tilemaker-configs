@@ -39,6 +39,8 @@ import org.openmaptiles.generated.OpenMapTilesSchema;
  * <p>
  * And the overhead power lines with their pylons and substations, the layer {@code power_line}, and what
  * tells the ships that lie moored for good apart.
+ * <p>
+ * And the areas of campsites, the layer {@code campsite}, on which it stands tents and caravans.
  */
 final class SceneDetails {
 
@@ -50,6 +52,7 @@ final class SceneDetails {
   static final String LANDMARK_POINT_LAYER = "landmark_point";
   static final String CRANE_LAYER = "crane";
   static final String POWER_LINE_LAYER = "power_line";
+  static final String CAMPSITE_LAYER = "campsite";
   private static final int BUFFER_SIZE = 4;
 
   /** The road points osmDrive draws: zebra stripes at crossings, traffic lights at signals. */
@@ -833,6 +836,57 @@ final class SceneDetails {
     }
   }
 
+  /**
+   * The areas of campsites and caravan sites, whose ground myTracks Neo's 3D world fills with tents,
+   * caravans and motorhomes (change {@code improve-3d-old-towns-and-campsites}): the {@code poi} layer
+   * holds only a point of each. In a layer of their own, as the app paints every class of
+   * {@code landuse} it does not know over the ground. Their {@code direction} is the whole area's, as a
+   * tile's border cuts it and the rows run on from one tile into the next.
+   */
+  private static void campsite(SourceFeature feature, FeatureCollector features) {
+    if (!feature.hasTag("tourism", "camp_site", "caravan_site") || feature.isPoint() || !feature.canBePolygon() ||
+      feature.hasTag("building") || feature.hasTag("building:part")) {
+      return;
+    }
+    var campsite = features.polygon(CAMPSITE_LAYER)
+      .setBufferPixels(BUFFER_SIZE)
+      .setMinZoom(14)
+      .setAttr("kind", feature.getString("tourism"))
+      .setAttr("tents", yesOrNo(feature, "tents"))
+      // Apart from each other: a site for motorhomes alone is a caravan_site with caravans=no.
+      .setAttr("caravans", yesOrNo(feature, "caravans"))
+      .setAttr("motorhomes", yesOrNo(feature, "motorhome"))
+      .setAttr("static_caravans", yesOrNo(feature, "static_caravans", "permanent_camping"));
+    // A scouts' meadow or a clearing in the wild: nobody drives there with a caravan or a motorhome.
+    if (feature.hasTag("backcountry", "yes") || feature.hasTag("scout", "yes")) {
+      campsite.setAttr("caravans", 0).setAttr("motorhomes", 0);
+    }
+    try {
+      Box box = Box.of(feature.worldGeometry());
+      if (box != null) {
+        campsite.setAttr("direction", box.direction());
+      }
+    } catch (GeometryException e) {
+      // Its rows run north and south.
+    }
+  }
+
+  /** 1 where one of the tags says yes (or how many, or only them), 0 where none does and one says no, else null. */
+  private static Integer yesOrNo(SourceFeature feature, String... keys) {
+    Integer answer = null;
+    for (String key : keys) {
+      String value = feature.getString(key);
+      if (value == null) {
+        continue;
+      }
+      if (!"no".equals(value) && !"0".equals(value)) {
+        return 1;
+      }
+      answer = 0;
+    }
+    return answer;
+  }
+
   private static boolean isContainerTerminal(SourceFeature feature) {
     if (feature.isPoint() || !feature.canBePolygon() || feature.hasTag("building") || feature.hasTag("building:part") ||
       feature.hasTag("natural") || feature.hasTag("landuse", "construction", "proposed", "brownfield", "greenfield")) {
@@ -1220,6 +1274,7 @@ final class SceneDetails {
     landmarkPoint(feature, features);
     crane(feature, features);
     containerTerminal(feature, features);
+    campsite(feature, features);
     powerLine(feature, features);
     ship(feature, features);
     if (lighthouse(feature, features)) {

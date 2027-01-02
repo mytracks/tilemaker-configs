@@ -204,6 +204,11 @@ which these layers replace:
   or `cargo` with `container` or `depot=container` where the `landuse` is industrial, harbour, port, commercial, railway or depot; not
   buildings, water or a site under construction. They carry the `direction` of their smallest box, as the cranes. They are not a class of
   `landuse`, as the app paints a class it does not know over the ground. The planet has some 1,150 (2026-12-26).
+* **`campsite` at zoom 14** (myTracks Neo's `improve-3d-old-towns-and-campsites`): the areas of campsites and caravan sites (`tourism=camp_site` or
+  `caravan_site`; not buildings), `kind` = that value, with the `direction` of the whole area's smallest box, as a container terminal's. Each only
+  where mapped, 1 or 0: `tents`, `caravans`, `motorhomes` (from `motorhome`; both 0 for a `backcountry` or `scout` site) and `static_caravans`
+  (also `permanent_camping`). A site for motorhomes alone is a `caravan_site` with `caravans` 0. The `poi` layer's points stay as they are. In the
+  region of Detmold there are 123 areas, in South Holland 178 (extracts of December 2026).
 * **`power_line` at zooms 13 and 14** (myTracks Neo's `build-power-lines`): the overhead power lines (`power=line`), `kind` = `line`, with
   `voltage` (the highest, in whole kV) and `cables` (the sum of its circuits), not underground, indoors or in a tunnel. They keep their nodes, which are
   the pylons, but for the very few exactly on a straight line. A pylon (`power=tower`) is a point, `kind` = `tower`, only where it says more than
